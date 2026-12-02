@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import unittest
+
+from cpt_project.constants import APP_EXPERIMENT, CITIES, MOUNTAINS
+from cpt_project.metrics import (
+    classify_response,
+    compute_metrics,
+    compute_segment_metrics,
+)
+
+
+def make_segment_rows(segment: int = 1) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for index in range(90):
+        rows.append(
+            {
+                "segment": segment,
+                "stimulus_kind": CITIES,
+                "responded": 1,
+                "rt_ms": 500 + index * 10,
+                "trial_start_time": f"2026-12-02 10:00:{index % 60:02d}.000",
+                "trial_end_time": f"2026-12-02 10:00:{index % 60:02d}.900",
+            }
+        )
+    for index in range(5):
+        rows.append(
+            {
+                "segment": segment,
+                "stimulus_kind": MOUNTAINS,
+                "responded": 1 if index == 0 else 0,
+                "rt_ms": 400 if index == 0 else "",
+                "trial_start_time": "2026-12-02 10:01:00.000",
+                "trial_end_time": "2026-12-02 10:01:00.900",
+            }
+        )
+    for index in range(5):
+        rows.append(
+            {
+                "segment": segment,
+                "stimulus_kind": APP_EXPERIMENT,
+                "responded": 1 if index == 0 else 0,
+                "rt_ms": 300 if index == 0 else "",
+                "trial_start_time": "2026-12-02 10:02:00.000",
+                "trial_end_time": "2026-12-02 10:02:00.900",
+            }
+        )
+    return rows
+
+
+class MetricTests(unittest.TestCase):
+    def test_response_classification(self) -> None:
+        self.assertEqual(classify_response(CITIES, True)[0], "Hit")
+        self.assertEqual(classify_response(CITIES, False)[0], "Miss")
+        self.assertEqual(classify_response(MOUNTAINS, True)[0], "FA")
+        self.assertEqual(classify_response(MOUNTAINS, False)[0], "CR")
+        self.assertEqual(classify_response(APP_EXPERIMENT, False)[0], "CR")
+
+    def test_primary_and_app_metrics(self) -> None:
+        metrics = compute_metrics(make_segment_rows())
+        self.assertEqual(metrics["total_trials"], 100)
+        self.assertEqual(metrics["hit"], 90)
+        self.assertEqual(metrics["mountain_fa"], 1)
+        self.assertEqual(metrics["app_fa"], 1)
+        self.assertEqual(metrics["cer"], 0.2)
+        self.assertEqual(metrics["oer"], 0.0)
+        self.assertEqual(metrics["app_false_alarm_rate"], 0.2)
+        self.assertEqual(metrics["combined_cer"], 0.2)
+        self.assertEqual(metrics["accuracy"], 0.98)
+        self.assertEqual(metrics["primary_accuracy"], 0.989474)
+        self.assertAlmostEqual(float(metrics["mean_rt_ms"]), 945.0)
+        self.assertAlmostEqual(float(metrics["rtsd_ms"]), 259.792)
+        self.assertEqual(metrics["rtcv"], 0.274912)
+
+    def test_segment_metrics_are_split(self) -> None:
+        rows = make_segment_rows(1) + make_segment_rows(2)
+        segments = compute_segment_metrics(rows)
+        self.assertEqual([row["segment"] for row in segments], [1, 2])
+        self.assertTrue(all(row["total_trials"] == 100 for row in segments))
+
+
+if __name__ == "__main__":
+    unittest.main()

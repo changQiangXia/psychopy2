@@ -1,0 +1,226 @@
+"""Command-line entry point."""
+
+from __future__ import annotations
+
+import argparse
+import random
+from pathlib import Path
+
+from .constants import (
+    APP_CONTROL,
+    APP_EXPERIMENT,
+    DEFAULT_FADE_DURATION,
+    DEFAULT_FORMAL_TRIALS,
+    DEFAULT_PRACTICE_TRIALS,
+    DEFAULT_RESPONSE_KEY,
+    DEFAULT_SEGMENT_SIZE,
+    DEFAULT_TRIAL_DURATION,
+    GROUP_LABELS,
+)
+from .manager import manager_center
+from .materials import load_stimulus_pools, prepare_materials
+from .models import Participant
+from .sequence import build_practice_sequence, build_trial_sequence
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Grad-CPT 注意实验")
+    parser.add_argument(
+        "--mode",
+        choices=["menu", "practice", "formal", "manager", "export", "prepare"],
+        default="menu",
+    )
+    parser.add_argument(
+        "--group",
+        choices=[APP_EXPERIMENT, APP_CONTROL, "both"],
+        default=APP_EXPERIMENT,
+    )
+    parser.add_argument("--name", default="")
+    parser.add_argument("--participant-id", "--participant", dest="participant_id", default="")
+    parser.add_argument("--data-dir", default="data")
+    parser.add_argument("--materials-root", default="")
+    parser.add_argument("--materials-zip", default="")
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--formal-trials", type=int, default=DEFAULT_FORMAL_TRIALS)
+    parser.add_argument("--segment-size", type=int, default=DEFAULT_SEGMENT_SIZE)
+    parser.add_argument("--practice-trials", type=int, default=DEFAULT_PRACTICE_TRIALS)
+    parser.add_argument(
+        "--trial-duration",
+        type=float,
+        default=DEFAULT_TRIAL_DURATION,
+    )
+    parser.add_argument(
+        "--fade-duration",
+        type=float,
+        default=DEFAULT_FADE_DURATION,
+    )
+    parser.add_argument("--response-key", default=DEFAULT_RESPONSE_KEY)
+    parser.add_argument("--windowed", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    return parser
+
+
+def _validate_args(args: argparse.Namespace) -> None:
+    if args.trial_duration <= 0:
+        raise ValueError("--trial-duration 必须大于 0")
+    if args.fade_duration < 0 or args.fade_duration > args.trial_duration:
+        raise ValueError("--fade-duration 必须在 0 和 --trial-duration 之间")
+    if args.formal_trials <= 0 or args.formal_trials % args.segment_size:
+        raise ValueError("--formal-trials 必须能被 --segment-size 整除")
+
+
+def _groups_from_arg(value: str) -> list[str]:
+    return [APP_EXPERIMENT, APP_CONTROL] if value == "both" else [value]
+
+
+def _dry_run(
+    args: argparse.Namespace,
+    base_dir: Path,
+    groups: list[str],
+) -> None:
+    material_zip = Path(args.materials_zip) if args.materials_zip else None
+    materials_root = Path(args.materials_root) if args.materials_root else None
+    root = prepare_materials(base_dir, material_zip, materials_root)
+    print(f"素材目录: {root}")
+    for group in groups:
+        pools = load_stimulus_pools(root, group)
+        rng = random.Random(args.seed)
+        if args.mode == "practice":
+            trials = build_practice_sequence(pools, rng, args.practice_trials)
+            counts = {
+                kind: sum(trial.stimulus_kind == kind for trial in trials)
+                for kind in ("city", "mountain", group)
+            }
+            print(
+                f"[dry-run] 练习/{GROUP_LABELS[group]} "
+                f"trials={len(trials)} counts={counts}"
+            )
+        else:
+            trials = build_trial_sequence(
+                pools,
+                rng,
+                args.formal_trials,
+                args.segment_size,
+            )
+            for segment in sorted({trial.segment for trial in trials}):
+                segment_trials = [
+                    trial for trial in trials if trial.segment == segment
+                ]
+                counts = {
+                    kind: sum(
+                        trial.stimulus_kind == kind
+                        for trial in segment_trials
+                    )
+                    for kind in ("city", "mountain", group)
+                }
+                print(
+                    f"[dry-run] 正式/{GROUP_LABELS[group]} "
+                    f"segment={segment} trials={len(segment_trials)} counts={counts}"
+                )
+
+
+def _run_with_gui(
+    args: argparse.Namespace,
+    base_dir: Path,
+    participant: Participant,
+    groups: list[str],
+    phase: str,
+) -> None:
+    from .experiment import run_session
+
+    materials_root = (
+        Path(args.materials_root) if args.materials_root else None
+    )
+    material_zip = Path(args.materials_zip) if args.materials_zip else None
+    root = prepare_materials(base_dir, material_zip, materials_root)
+    for group in groups:
+        run_session(
+            material_root=root,
+            participant=participant,
+            group=group,
+            phase=phase,
+            args=args,
+            rng=random.Random(args.seed),
+        )
+
+
+def _interactive_menu(args: argparse.Namespace, base_dir: Path) -> None:
+    from .experiment import (
+        error_dialog,
+        prompt_group,
+        prompt_participant,
+    )
+
+    while True:
+        from psychopy import gui
+
+        menu = gui.Dlg(title="Grad-CPT")
+        menu.addField("选择模式:", choices=["练习模式", "正式测试", "管理者中心", "退出"])
+        values = menu.show()
+        if values is None or values[0] == "退出":
+            return
+        if values[0] == "管理者中心":
+            manager_center(Path(args.data_dir), export=True)
+            continue
+
+        participant = prompt_participant()
+        if participant is None:
+            continue
+        groups = prompt_group(allow_both=True)
+        if groups is None:
+            continue
+        try:
+            _run_with_gui(
+                args,
+                base_dir,
+                participant,
+                groups,
+                "practice" if values[0] == "练习模式" else "formal",
+            )
+        except Exception as exc:
+            error_dialog(str(exc))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    base_dir = Path(__file__).resolve().parent.parent
+    try:
+        _validate_args(args)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if args.mode == "prepare":
+        material_zip = Path(args.materials_zip) if args.materials_zip else None
+        materials_root = Path(args.materials_root) if args.materials_root else None
+        print(prepare_materials(base_dir, material_zip, materials_root))
+        return 0
+
+    if args.mode in ("manager", "export"):
+        manager_center(Path(args.data_dir), export=True)
+        return 0
+
+    groups = _groups_from_arg(args.group)
+    if args.dry_run:
+        _dry_run(args, base_dir, groups)
+        return 0
+
+    if args.mode == "menu":
+        _interactive_menu(args, base_dir)
+        return 0
+
+    try:
+        participant = Participant(
+            participant_id=args.participant_id,
+            name=args.name,
+        )
+    except ValueError as exc:
+        parser.error(f"{exc}；请提供 --name 和 --participant-id")
+    _run_with_gui(
+        args,
+        base_dir,
+        participant,
+        groups,
+        "practice" if args.mode == "practice" else "formal",
+    )
+    return 0

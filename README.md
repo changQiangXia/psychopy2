@@ -1,0 +1,284 @@
+# Grad-CPT 注意力实验系统
+
+本项目已根据 `newData/程序要求.docx`、`newData/程序材料.zip` 和
+`newData/分段结果示例.xlsx` 重构。
+
+精简后的项目结构：
+
+```text
+.
+├── .gitignore
+├── LICENSE
+├── grad_cpt.py            # 程序入口
+├── 启动实验.command        # macOS 双击启动
+├── 启动实验.bat            # Windows 双击启动
+├── cpt_project/           # 实验、指标、存储和导出实现
+├── tests/                 # 自动化测试
+├── newData/               # 当前实验要求、材料和输出示例
+├── requirements.txt
+├── build_exe.ps1
+└── README.md
+```
+
+`materials/` 是材料解压目录，`data/` 是实验输出目录；两者均在运行时生成，
+不纳入版本控制。
+
+## 1. 环境配置
+
+已验证环境：
+
+- 环境名：`psy`
+- Python：3.10.22
+- PsychoPy：2026.1.1
+- pandas：2.3.3
+- openpyxl：3.1.5
+- Pillow：11.3.0
+
+创建和安装：
+
+```bash
+# 以下两步可以在任意目录执行
+mamba create -n psy python=3.10 pip -y
+mamba activate psy
+
+# 安装项目依赖前进入项目目录
+cd /path/to/psychopy-main
+python -m pip install -r requirements.txt
+```
+
+检查环境：
+
+```bash
+python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
+```
+
+如果以后不重新配置环境，日常实验可以直接进入下一步。
+
+## 2. 推荐：双击启动
+
+环境安装好以后，日常运行不需要输入命令：
+
+| 系统 | 双击文件 | 行为 |
+|---|---|---|
+| macOS | `启动实验.command` | 自动使用 `psy` 环境打开实验菜单 |
+| Windows | `启动实验.bat` | 自动使用 `psy` 环境打开实验菜单 |
+
+启动器会自动切换到项目目录。如果找不到 `psy` 环境或依赖，会显示提示。
+首次运行时，程序会自动从 `newData/程序材料.zip` 解压材料。
+
+macOS 如果首次双击被系统拦截，可右键该文件并选择“打开”。命令行能力仍然保留，
+需要时见后面的高级运行说明。
+
+> 如果 `psy` 环境已经配置好，并且准备使用双击方式运行，那么后面所有
+> `python grad_cpt.py ...` 命令以及测试、打包命令都可以暂时不看。双击后直接在
+> 程序菜单中完成练习、正式测试和管理者导出即可。
+
+## 3. 实验配置
+
+正式任务固定为 300 个试次：
+
+- 共 3 段，每段 100 个试次
+- 每段 90 个城市图片
+- 每段 5 个山地图片
+- 每段 5 个短视频 App 或中性 App 图片
+- 每个试次持续 1200 ms
+- 默认前 800 ms 交叉淡入融合，随后完全呈现 400 ms
+
+实验组使用 `Short-Video/` 中的 App 图片，对照组使用 `Neutral/`
+中的 App 图片。
+
+`--group experiment` 运行 6 分钟实验组，`--group control` 运行
+6 分钟对照组，`--group both` 依次运行两组，共 12 分钟。
+
+## 4. 关于“相同类型不能连续出现”
+
+每个 100 试次段中包含 90 个城市试次。根据鸽巢原理，在不插入其他试次
+的情况下，城市类别不可能完全不相邻。因此程序采用可执行且不会丢失数据比例
+的口径：
+
+- 同一张图片不会连续出现两次
+- 同类别城市图片可以相邻，但图片文件必须不同
+
+程序每次生成序列后都会自动验证该约束。
+
+## 5. 指标口径
+
+刺激分类和反应结果：
+
+- 城市场景：`Go`，按键为 `Hit`，未按键为 `Miss`
+- 山地场景：`NoGo`，按键为 `FA`，未按键为 `CR`
+- App 图片：默认也要求不按键，但作为干扰刺激单独统计
+
+文档中的标准 CPT 公式明确采用 `Go=270, NoGo=30`。因此：
+
+- `CER = 山地 FA / 山地试次`
+- `OER = 城市 Miss / 城市试次`
+- 标准 CPT 正确率 = `(Hit + 山地 CR) / 300`
+- 标准 `d'` 使用城市 Hit 率和山地 FA 率
+
+为了避免 App 图片反应被丢失，结果中还额外提供：
+
+- `App错误按键率`
+- `综合NoGo虚报率`
+- `综合辨别力d'`
+
+## 6. 命令行运行（可选）
+
+如果不想双击，也可以从项目目录启动交互菜单：
+
+```bash
+python grad_cpt.py
+```
+
+实验组正式测试：
+
+```bash
+python grad_cpt.py \
+  --mode formal \
+  --group experiment \
+  --name demo \
+  --participant-id 001 \
+  --windowed
+```
+
+对照组正式测试：
+
+```bash
+python grad_cpt.py \
+  --mode formal \
+  --group control \
+  --name demo \
+  --participant-id 002 \
+  --windowed
+```
+
+连续完成两组，共 12 分钟：
+
+```bash
+python grad_cpt.py \
+  --mode formal \
+  --group both \
+  --name demo \
+  --participant-id 003 \
+  --windowed
+```
+
+练习模式默认 20 个试次：
+
+```bash
+python grad_cpt.py \
+  --mode practice \
+  --group experiment \
+  --windowed
+```
+
+不打开实验窗口的序列检查：
+
+```bash
+python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
+python grad_cpt.py --mode formal --group control --dry-run --seed 42
+```
+
+常用参数：
+
+- `--formal-trials`：正式试次数，默认 300
+- `--segment-size`：分段大小，默认 100
+- `--trial-duration`：单试次时长，默认 1.2 秒
+- `--fade-duration`：交叉融合时长，默认 0.8 秒
+- `--response-key`：Go 按键，默认 `space`
+- `--data-dir`：结果目录，默认 `data`
+- `--seed`：随机种子
+- `--windowed`：窗口模式
+- `--dry-run`：只校验材料和序列
+- `--mode prepare`：只解压材料并退出
+- `--mode export`：等同于 `--mode manager`
+- `--materials-root`：直接指定包含 `city/mountain/Neutral` 或
+  `city/mountain/Short-Video` 的目录
+- `--materials-zip`：指定材料压缩包
+
+## 7. 输出数据
+
+正式数据默认写入 `data/`：
+
+- `raw_trials/*_trials.csv`：逐试次原始数据
+- `results/整体结果.csv`：每个会话一行
+- `results/分段结果.csv`：每个 100 试次段一行
+- `results/练习结果.csv`：练习会话，不混入正式结果
+
+逐试次数据包含：
+
+- 被试编号、姓名、组别、会话 ID
+- 试次序号、所属分段、段内序号
+- Go/NoGo/App 分类
+- 图片文件、刺激类别
+- 反应键、反应结果、是否按键
+- RT、试次开始时间、结束时间、按键时间
+- 正确性和错误类型
+
+## 8. 五个 Excel
+
+运行以下命令：
+
+```bash
+python grad_cpt.py --mode manager
+```
+
+会在 `data/results/Excel导出/` 生成且只生成 5 个分段指标 Excel：
+
+1. `平均反应时MeanRT.xlsx`
+2. `反应时标准差RTSD.xlsx`
+3. `反应时变异系数CV.xlsx`
+4. `虚报率CER.xlsx`
+5. `漏报率OER.xlsx`
+
+其中 `虚报率CER.xlsx` 的 `分段结果` 工作表采用文档中的山地 No-Go
+口径，并额外提供 `App干扰` 和 `综合NoGo` 工作表。
+
+## 9. 测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+测试覆盖：
+
+- 三段 90/5/5 比例
+- 图片不连续重复
+- 实验组/对照组 App 材料映射
+- 短练习序列边界
+- Hit、Miss、FA、CR 和分段指标
+- 完整会话、首个试次前中断和数据表头保存
+- 5 个 Excel 文件及工作表结构
+
+当前测试数量为 12 项。
+
+## 10. Windows 打包
+
+```powershell
+mamba activate psy
+powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 `
+  -PythonExe "$env:CONDA_PREFIX\python.exe" `
+  -CleanFirst
+```
+
+产物位于 `dist\GradCPT\GradCPT.exe`。脚本会一并复制
+`newData\程序材料.zip`。
+
+## 11. 已知环境现象
+
+在 macOS 上自动关闭 PsychoPy 窗口时，PsychoPy 2026.1.1 可能在进程退出阶段
+输出一次 `Window.__del__` 析构警告。实验试次、数据保存和退出码均正常。
+
+## 12. 目录与 Git 忽略规则
+
+`.gitignore` 当前忽略：
+
+- Python 缓存、虚拟环境和测试/类型检查缓存
+- `build/`、`dist/`、PyInstaller `.spec` 和 Python 打包元数据
+- 运行时生成的 `data/`、`materials/` 和日志
+- PsychoPy `.psydat` 文件
+- Office 临时锁文件，例如 `~$结果.xlsx`
+- 编辑器、操作系统和临时文件
+
+`newData/` 是项目源材料，不会被忽略，其中 `分段结果示例.xlsx` 作为需求参考
+需要保留在版本库中。

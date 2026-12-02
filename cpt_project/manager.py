@@ -1,0 +1,49 @@
+"""Print formal-session summaries and export the five metric workbooks."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+from .storage import export_five_metric_workbooks, get_results_dir
+
+
+def manager_center(data_dir: Path, export: bool = False) -> list[Path]:
+    """Show saved formal results and optionally write the five Excel files."""
+    results_dir = get_results_dir(data_dir)
+    overall_file = results_dir / "整体结果.csv"
+    segment_file = results_dir / "分段结果.csv"
+
+    if overall_file.exists():
+        overall = pd.read_csv(overall_file, encoding="utf-8-sig")
+        formal = overall[overall["阶段"] == "正式"] if "阶段" in overall else overall
+        print(f"正式会话数: {len(formal)}")
+        if not formal.empty:
+            columns = [
+                column
+                for column in (
+                    "编号",
+                    "姓名",
+                    "组别",
+                    "完成状态",
+                    "正确率",
+                    "虚报率CER",
+                    "漏报率OER",
+                    "平均反应时MeanRT",
+                )
+                if column in formal.columns
+            ]
+            print(formal[columns].to_string(index=False))
+    else:
+        print(f"尚无正式结果: {overall_file}")
+
+    outputs: list[Path] = []
+    if export and segment_file.exists():
+        outputs = export_five_metric_workbooks(data_dir)
+        print("已生成 5 个分段指标 Excel:")
+        for path in outputs:
+            print(f"- {path}")
+    elif export:
+        print(f"尚无分段结果，无法导出: {segment_file}")
+    return outputs

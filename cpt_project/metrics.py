@@ -1,0 +1,211 @@
+"""Behavioral metrics for Grad-CPT sessions."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from statistics import NormalDist, mean, pstdev
+from typing import Iterable, Mapping, Sequence
+
+from .constants import CITIES, MOUNTAINS
+
+
+def classify_response(stimulus_kind: str, responded: bool) -> tuple[str, int, str]:
+    if stimulus_kind == CITIES:
+        if responded:
+            return "Hit", 1, ""
+        return "Miss", 0, "omission"
+    if responded:
+        return "FA", 0, "commission"
+    return "CR", 1, ""
+
+
+def _as_int(value: object, default: int = 0) -> int:
+    if value in ("", None):
+        return default
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _extract_rt_ms(row: Mapping[str, object]) -> float | None:
+    rt_ms = row.get("rt_ms", "")
+    if rt_ms not in ("", None):
+        try:
+            return float(rt_ms)
+        except (TypeError, ValueError):
+            return None
+    rt_s = row.get("rt_s", "")
+    if rt_s in ("", None):
+        return None
+    try:
+        return float(rt_s) * 1000.0
+    except (TypeError, ValueError):
+        return None
+
+
+def _rate(numerator: int, denominator: int) -> float | None:
+    return None if denominator == 0 else round(numerator / denominator, 6)
+
+
+def _clamp_rate(rate: float | None, trials: int) -> float | None:
+    if trials <= 0 or rate is None:
+        return None
+    epsilon = 0.5 / trials
+    return min(max(rate, epsilon), 1.0 - epsilon)
+
+
+def _d_prime(hit_rate: float | None, false_alarm_rate: float | None) -> float | None:
+    if hit_rate is None or false_alarm_rate is None:
+        return None
+    normal = NormalDist()
+    return round(normal.inv_cdf(hit_rate) - normal.inv_cdf(false_alarm_rate), 6)
+
+
+def _round_or_blank(value: float | None, digits: int = 6) -> float | str:
+    return "" if value is None else round(value, digits)
+
+
+def compute_metrics(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """Compute primary city-vs-mountain CPT metrics plus app-distractor metrics."""
+    if not rows:
+        return {
+            "total_trials": 0,
+            "correct_trials": 0,
+            "accuracy": "",
+            "primary_accuracy": "",
+            "hit": 0,
+            "miss": 0,
+            "mountain_fa": 0,
+            "mountain_cr": 0,
+            "app_fa": 0,
+            "app_cr": 0,
+            "cer": "",
+            "oer": "",
+            "mean_rt_ms": "",
+            "rtsd_ms": "",
+            "rtcv": "",
+            "d_prime": "",
+            "app_false_alarm_rate": "",
+            "combined_cer": "",
+            "combined_d_prime": "",
+        }
+
+    city_rows = [row for row in rows if row.get("stimulus_kind") == CITIES]
+    mountain_rows = [row for row in rows if row.get("stimulus_kind") == MOUNTAINS]
+    app_rows = [
+        row
+        for row in rows
+        if row.get("stimulus_kind") not in (CITIES, MOUNTAINS)
+    ]
+
+    hit = sum(_as_int(row.get("responded")) == 1 for row in city_rows)
+    miss = len(city_rows) - hit
+    mountain_fa = sum(_as_int(row.get("responded")) == 1 for row in mountain_rows)
+    mountain_cr = len(mountain_rows) - mountain_fa
+    app_fa = sum(_as_int(row.get("responded")) == 1 for row in app_rows)
+    app_cr = len(app_rows) - app_fa
+
+    correct_trials = hit + mountain_cr + app_cr
+    primary_total = len(city_rows) + len(mountain_rows)
+    primary_correct = hit + mountain_cr
+    accuracy = _rate(correct_trials, len(rows))
+    primary_accuracy = _rate(primary_correct, primary_total)
+
+    cer = _rate(mountain_fa, len(mountain_rows))
+    oer = _rate(miss, len(city_rows))
+    app_false_alarm_rate = _rate(app_fa, len(app_rows))
+    combined_fa = mountain_fa + app_fa
+    combined_nogo = len(mountain_rows) + len(app_rows)
+    combined_cer = _rate(combined_fa, combined_nogo)
+
+    hit_rate = _rate(hit, len(city_rows))
+    mountain_fa_rate = _rate(mountain_fa, len(mountain_rows))
+    combined_fa_rate = _rate(combined_fa, combined_nogo)
+    d_prime = _d_prime(
+        _clamp_rate(hit_rate, len(city_rows)),
+        _clamp_rate(mountain_fa_rate, len(mountain_rows)),
+    )
+    combined_d_prime = _d_prime(
+        _clamp_rate(hit_rate, len(city_rows)),
+        _clamp_rate(combined_fa_rate, combined_nogo),
+    )
+
+    correct_rt_ms = [
+        rt_ms
+        for row in city_rows
+        if _as_int(row.get("responded")) == 1
+        for rt_ms in [_extract_rt_ms(row)]
+        if rt_ms is not None
+    ]
+    mean_rt_ms = mean(correct_rt_ms) if correct_rt_ms else None
+    rtsd_ms = (
+        pstdev(correct_rt_ms)
+        if len(correct_rt_ms) >= 2
+        else (0.0 if len(correct_rt_ms) == 1 else None)
+    )
+    rtcv = (
+        rtsd_ms / mean_rt_ms
+        if rtsd_ms is not None and mean_rt_ms not in (None, 0)
+        else None
+    )
+
+    return {
+        "total_trials": len(rows),
+        "correct_trials": correct_trials,
+        "accuracy": _round_or_blank(accuracy),
+        "primary_accuracy": _round_or_blank(primary_accuracy),
+        "hit": hit,
+        "miss": miss,
+        "mountain_fa": mountain_fa,
+        "mountain_cr": mountain_cr,
+        "app_fa": app_fa,
+        "app_cr": app_cr,
+        "cer": _round_or_blank(cer),
+        "oer": _round_or_blank(oer),
+        "mean_rt_ms": _round_or_blank(mean_rt_ms, 3),
+        "rtsd_ms": _round_or_blank(rtsd_ms, 3),
+        "rtcv": _round_or_blank(rtcv),
+        "d_prime": _round_or_blank(d_prime),
+        "app_false_alarm_rate": _round_or_blank(app_false_alarm_rate),
+        "combined_cer": _round_or_blank(combined_cer),
+        "combined_d_prime": _round_or_blank(combined_d_prime),
+    }
+
+
+def compute_segment_metrics(
+    rows: Sequence[Mapping[str, object]],
+) -> list[dict[str, object]]:
+    grouped: dict[int, list[Mapping[str, object]]] = defaultdict(list)
+    for row in rows:
+        grouped[_as_int(row.get("segment"), 1)].append(row)
+
+    results: list[dict[str, object]] = []
+    for segment in sorted(grouped):
+        segment_rows = grouped[segment]
+        metrics = compute_metrics(segment_rows)
+        segment_start = min(
+            (
+                str(row["trial_start_time"])
+                for row in segment_rows
+                if row.get("trial_start_time")
+            ),
+            default="",
+        )
+        segment_end = max(
+            (
+                str(row["trial_end_time"])
+                for row in segment_rows
+                if row.get("trial_end_time")
+            ),
+            default="",
+        )
+        results.append(
+            {
+                "segment": segment,
+                "segment_start_time": segment_start,
+                "segment_end_time": segment_end,
+                **metrics,
+            }
+        )
+    return results

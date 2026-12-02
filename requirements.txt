@@ -1,0 +1,6 @@
+# Runtime dependencies verified in the psy environment (Python 3.10).
+# PyInstaller is installed automatically by build_exe.ps1 when needed.
+psychopy==2026.1.1
+pandas==2.3.3
+openpyxl==3.1.5
+Pillow==11.3.0

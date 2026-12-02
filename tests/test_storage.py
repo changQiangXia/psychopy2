@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import pandas as pd
+from openpyxl import load_workbook
+
+from cpt_project.constants import APP_EXPERIMENT, CITIES, MOUNTAINS
+from cpt_project.models import Participant, SessionContext
+from cpt_project.storage import export_five_metric_workbooks, save_session
+
+
+def make_rows() -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    trial_index = 0
+    for segment in (1, 2, 3):
+        for local_index in range(1, 101):
+            trial_index += 1
+            if local_index <= 90:
+                kind = CITIES
+                responded = 1
+                rt_ms = 500 + local_index
+            elif local_index <= 95:
+                kind = MOUNTAINS
+                responded = 1 if local_index == 91 else 0
+                rt_ms = "" if not responded else 400
+            else:
+                kind = APP_EXPERIMENT
+                responded = 1 if local_index == 96 else 0
+                rt_ms = "" if not responded else 350
+            rows.append(
+                {
+                    "trial_index": trial_index,
+                    "segment": segment,
+                    "segment_trial_index": local_index,
+                    "stimulus_kind": kind,
+                    "responded": responded,
+                    "rt_ms": rt_ms,
+                    "trial_start_time": "2026-12-02 10:00:00.000",
+                    "trial_end_time": "2026-12-02 10:00:01.200",
+                }
+            )
+    return rows
+
+
+class StorageTests(unittest.TestCase):
+    def test_formal_session_and_five_excel_exports(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            context = SessionContext(
+                participant=Participant("001", "demo"),
+                group=APP_EXPERIMENT,
+                session_id="001_formal_experiment_20261202_100000_000",
+                phase="formal",
+            )
+            paths = save_session(
+                data_dir=root,
+                context=context,
+                rows=make_rows(),
+                configured_trials=300,
+                started_at="2026-12-02 10:00:00.000",
+                completed=True,
+            )
+            self.assertTrue(paths["raw"].exists())
+            self.assertTrue(paths["overall"].exists())
+            self.assertTrue(paths["segments"].exists())
+
+            outputs = export_five_metric_workbooks(root)
+            self.assertEqual(len(outputs), 5)
+            self.assertEqual(len({path.name for path in outputs}), 5)
+            for path in outputs:
+                self.assertTrue(path.suffix == ".xlsx")
+                self.assertTrue(path.exists())
+
+            cer_workbook = next(path for path in outputs if "CER" in path.name)
+            workbook = load_workbook(cer_workbook, read_only=True)
+            self.assertEqual(
+                workbook.sheetnames,
+                ["分段结果", "App干扰", "综合NoGo"],
+            )
+            workbook.close()
+
+    def test_practice_session_does_not_pollute_formal_exports(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            context = SessionContext(
+                participant=Participant("P1", "practice"),
+                group=APP_EXPERIMENT,
+                session_id="P1_practice_experiment_20261202_100000_000",
+                phase="practice",
+            )
+            paths = save_session(
+                data_dir=root,
+                context=context,
+                rows=make_rows()[:20],
+                configured_trials=20,
+                started_at="2026-12-02 10:00:00.000",
+                completed=True,
+            )
+            self.assertIn("practice", paths)
+            self.assertFalse((root / "results" / "分段结果.csv").exists())
+            with self.assertRaises(FileNotFoundError):
+                export_five_metric_workbooks(root)
+
+    def test_interrupted_before_first_trial_is_persisted_safely(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            context = SessionContext(
+                participant=Participant("002", "aborted"),
+                group=APP_EXPERIMENT,
+                session_id="002_formal_experiment_20261202_110000_000",
+                phase="formal",
+            )
+            paths = save_session(
+                data_dir=root,
+                context=context,
+                rows=[],
+                configured_trials=300,
+                started_at="2026-12-02 11:00:00.000",
+                completed=False,
+            )
+            self.assertTrue(paths["raw"].exists())
+            self.assertTrue(paths["overall"].exists())
+            self.assertFalse(paths["segments"].exists())
+            raw = pd.read_csv(
+                paths["raw"],
+                encoding="utf-8-sig",
+                keep_default_na=False,
+            )
+            self.assertEqual(len(raw), 0)
+            self.assertIn("trial_index", raw.columns)
+            self.assertIn("trial_start_time", raw.columns)
+
+
+if __name__ == "__main__":
+    unittest.main()
