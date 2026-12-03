@@ -13,7 +13,7 @@ def manager_center(data_dir: Path, export: bool = False) -> list[Path]:
     """Show saved formal results and optionally write the five Excel files."""
     results_dir = get_results_dir(data_dir)
     overall_file = results_dir / "整体结果.csv"
-    segment_file = results_dir / "分段结果.csv"
+    window_file = results_dir / "滑动窗口结果.csv"
 
     if overall_file.exists():
         overall = pd.read_csv(overall_file, encoding="utf-8-sig")
@@ -39,11 +39,11 @@ def manager_center(data_dir: Path, export: bool = False) -> list[Path]:
         print(f"尚无正式结果: {overall_file}")
 
     outputs: list[Path] = []
-    if export and segment_file.exists():
+    if export and window_file.exists():
         outputs = export_five_metric_workbooks(data_dir)
-        print("已生成 5 个分段指标 Excel:")
+        print("已生成 5 个滑动窗口指标 Excel:")
         for path in outputs:
             print(f"- {path}")
     elif export:
-        print(f"尚无分段结果，无法导出: {segment_file}")
+        print(f"尚无滑动窗口结果，无法导出: {window_file}")
     return outputs

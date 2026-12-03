@@ -78,6 +78,20 @@ class SequenceTests(unittest.TestCase):
             )
         )
 
+    def test_each_ten_trial_block_has_exactly_one_non_go(self) -> None:
+        trials = build_trial_sequence(
+            make_pools(APP_EXPERIMENT),
+            random.Random(8),
+            total_trials=300,
+            segment_size=100,
+        )
+        for start in range(0, len(trials), 10):
+            block = trials[start : start + 10]
+            self.assertEqual(
+                sum(trial.stimulus_kind != CITIES for trial in block),
+                1,
+            )
+
     def test_practice_sequence_uses_all_three_stimulus_classes(self) -> None:
         trials = build_practice_sequence(
             make_pools(APP_CONTROL),
@@ -89,13 +103,17 @@ class SequenceTests(unittest.TestCase):
             {CITIES, MOUNTAINS, APP_CONTROL},
         )
 
-    def test_short_practice_sequence_is_valid(self) -> None:
+    def test_ten_practice_trials_form_one_valid_block(self) -> None:
         trials = build_practice_sequence(
             make_pools(APP_EXPERIMENT),
             random.Random(4),
-            total_trials=3,
+            total_trials=10,
         )
-        self.assertEqual(len(trials), 3)
+        self.assertEqual(len(trials), 10)
+        self.assertEqual(
+            sum(trial.stimulus_kind != CITIES for trial in trials),
+            1,
+        )
 
     def test_invalid_partial_segment_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

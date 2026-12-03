@@ -14,6 +14,8 @@ from .constants import (
 )
 from .models import StimulusPools, TrialSpec
 
+BLOCK_SIZE = 10
+
 
 def distributable_count(total: int, weights: tuple[float, float, float]) -> list[int]:
     """Allocate an integer total using weights while preserving the requested total."""
@@ -35,11 +37,33 @@ def distributable_count(total: int, weights: tuple[float, float, float]) -> list
 def segment_counts(segment_size: int) -> tuple[int, int, int]:
     if segment_size < 20:
         raise ValueError("每段至少需要 20 个试次，才能覆盖三类刺激")
+    if segment_size % BLOCK_SIZE:
+        raise ValueError("每段试次数必须是 10 的倍数")
     city, mountain, app = distributable_count(
         segment_size,
         (0.90, 0.05, 0.05),
     )
     return city, mountain, app
+
+
+def _block_kinds(
+    app_kind: str,
+    block_count: int,
+    mountain_blocks: int,
+    app_blocks: int,
+    rng: random.Random,
+) -> list[str]:
+    if mountain_blocks + app_blocks != block_count:
+        raise ValueError("非 Go 块数量必须等于 10 试次块总数")
+    non_go_kinds = [MOUNTAINS] * mountain_blocks + [app_kind] * app_blocks
+    rng.shuffle(non_go_kinds)
+
+    kinds: list[str] = []
+    for non_go_kind in non_go_kinds:
+        block = [CITIES] * (BLOCK_SIZE - 1) + [non_go_kind]
+        rng.shuffle(block)
+        kinds.extend(block)
+    return kinds
 
 
 def _cycle_images(
@@ -71,24 +95,27 @@ def build_trial_sequence(
     """Build exact 90/5/5 blocks and avoid repeating the same image twice."""
     if total_trials <= 0:
         raise ValueError("正式试次数必须大于 0")
+    if segment_size <= 0:
+        raise ValueError("分段大小必须大于 0")
     if total_trials % segment_size:
         raise ValueError("正式试次数必须能被分段大小整除")
 
     app_kind = (
         APP_EXPERIMENT if pools.app_group == APP_EXPERIMENT else APP_CONTROL
     )
-    city_count, mountain_count, app_count = segment_counts(segment_size)
+    _, mountain_count, app_count = segment_counts(segment_size)
     trials: list[TrialSpec] = []
     last_image: Path | None = None
     trial_index = 0
 
     for segment in range(1, total_trials // segment_size + 1):
-        kinds = (
-            [CITIES] * city_count
-            + [MOUNTAINS] * mountain_count
-            + [app_kind] * app_count
+        kinds = _block_kinds(
+            app_kind=app_kind,
+            block_count=segment_size // BLOCK_SIZE,
+            mountain_blocks=mountain_count,
+            app_blocks=app_count,
+            rng=rng,
         )
-        rng.shuffle(kinds)
 
         for local_index, kind in enumerate(kinds, start=1):
             trial_index += 1
@@ -126,12 +153,30 @@ def build_practice_sequence(
 ) -> list[TrialSpec]:
     if total_trials < 3:
         raise ValueError("练习模式至少需要 3 个试次")
-    city, mountain, app = distributable_count(total_trials, (0.90, 0.05, 0.05))
     app_kind = (
         APP_EXPERIMENT if pools.app_group == APP_EXPERIMENT else APP_CONTROL
     )
-    kinds = [CITIES] * city + [MOUNTAINS] * mountain + [app_kind] * app
-    rng.shuffle(kinds)
+    if total_trials % BLOCK_SIZE == 0:
+        block_count = total_trials // BLOCK_SIZE
+        if total_trials >= 20:
+            _, mountain_count, app_count = segment_counts(total_trials)
+        else:
+            mountain_count = 1
+            app_count = 0
+        kinds = _block_kinds(
+            app_kind,
+            block_count,
+            mountain_count,
+            app_count,
+            rng,
+        )
+    else:
+        city, mountain, app = distributable_count(
+            total_trials,
+            (0.90, 0.05, 0.05),
+        )
+        kinds = [CITIES] * city + [MOUNTAINS] * mountain + [app_kind] * app
+        rng.shuffle(kinds)
 
     trials: list[TrialSpec] = []
     last_image: Path | None = None
@@ -160,7 +205,9 @@ def build_practice_sequence(
     validate_trial_sequence(
         trials,
         len(trials),
-        validate_distribution=False,
+        validate_distribution=(
+            total_trials >= 20 and total_trials % BLOCK_SIZE == 0
+        ),
     )
     return trials
 
@@ -174,6 +221,16 @@ def validate_trial_sequence(
         raise ValueError("试次序列为空")
     if any(trials[index].stimulus_path == trials[index - 1].stimulus_path for index in range(1, len(trials))):
         raise ValueError("检测到连续重复图片")
+
+    if len(trials) % BLOCK_SIZE == 0:
+        for block_start in range(0, len(trials), BLOCK_SIZE):
+            block = trials[block_start : block_start + BLOCK_SIZE]
+            non_go_count = sum(trial.stimulus_kind != CITIES for trial in block)
+            if non_go_count != 1:
+                raise ValueError(
+                    f"第 {block_start // BLOCK_SIZE + 1} 个 10 试次块"
+                    f"包含 {non_go_count} 个非 Go 刺激"
+                )
 
     for segment in sorted({trial.segment for trial in trials}):
         segment_trials = [trial for trial in trials if trial.segment == segment]

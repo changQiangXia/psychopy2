@@ -7,6 +7,7 @@ from cpt_project.metrics import (
     classify_response,
     compute_metrics,
     compute_segment_metrics,
+    compute_sliding_window_metrics,
 )
 
 
@@ -45,6 +46,8 @@ def make_segment_rows(segment: int = 1) -> list[dict[str, object]]:
                 "trial_end_time": "2026-12-02 10:02:00.900",
             }
         )
+    for trial_index, row in enumerate(rows, start=1):
+        row["trial_index"] = trial_index
     return rows
 
 
@@ -99,6 +102,20 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(metrics["mean_rt_ms"], 500.0)
         self.assertEqual(metrics["rtsd_ms"], 0.0)
         self.assertEqual(metrics["rtcv"], 0.0)
+
+    def test_sliding_windows_have_201_positions_for_300_trials(self) -> None:
+        rows = []
+        for segment in (1, 2, 3):
+            block = make_segment_rows(segment)
+            for row in block:
+                row["trial_index"] += (segment - 1) * 100
+            rows.extend(block)
+
+        windows = compute_sliding_window_metrics(rows, 100, 1)
+        self.assertEqual(len(windows), 201)
+        self.assertEqual(windows[0]["window"], "1-100")
+        self.assertEqual(windows[1]["window"], "2-101")
+        self.assertEqual(windows[-1]["window"], "201-300")
 
 
 if __name__ == "__main__":

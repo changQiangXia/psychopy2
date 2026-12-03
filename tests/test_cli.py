@@ -155,6 +155,7 @@ class CliTests(unittest.TestCase):
             ["--segment-size", "19"],
             ["--formal-trials", "101"],
             ["--practice-trials", "2"],
+            ["--practice-trials", "15"],
             ["--screen", "-1"],
             ["--response-key", ""],
         )

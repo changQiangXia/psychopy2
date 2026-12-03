@@ -65,7 +65,16 @@ class StorageTests(unittest.TestCase):
             )
             self.assertTrue(paths["raw"].exists())
             self.assertTrue(paths["overall"].exists())
-            self.assertTrue(paths["segments"].exists())
+            self.assertTrue(paths["windows"].exists())
+            windows = pd.read_csv(
+                paths["windows"],
+                encoding="utf-8-sig",
+                dtype=str,
+                keep_default_na=False,
+            )
+            self.assertEqual(len(windows), 201)
+            self.assertEqual(windows.iloc[0]["窗口"], "1-100")
+            self.assertEqual(windows.iloc[-1]["窗口"], "201-300")
 
             outputs = export_five_metric_workbooks(root)
             self.assertEqual(len(outputs), 5)
@@ -78,8 +87,9 @@ class StorageTests(unittest.TestCase):
             workbook = load_workbook(cer_workbook, read_only=True)
             self.assertEqual(
                 workbook.sheetnames,
-                ["分段结果", "App干扰", "综合NoGo"],
+                ["滑动窗口", "App干扰", "综合NoGo"],
             )
+            self.assertEqual(workbook["滑动窗口"].max_column, 206)
             workbook.close()
 
     def test_practice_session_does_not_pollute_formal_exports(self) -> None:
@@ -100,7 +110,7 @@ class StorageTests(unittest.TestCase):
                 completed=True,
             )
             self.assertIn("practice", paths)
-            self.assertFalse((root / "results" / "分段结果.csv").exists())
+            self.assertFalse((root / "results" / "滑动窗口结果.csv").exists())
             with self.assertRaises(FileNotFoundError):
                 export_five_metric_workbooks(root)
 
@@ -123,7 +133,7 @@ class StorageTests(unittest.TestCase):
             )
             self.assertTrue(paths["raw"].exists())
             self.assertTrue(paths["overall"].exists())
-            self.assertFalse(paths["segments"].exists())
+            self.assertFalse(paths["windows"].exists())
             raw = pd.read_csv(
                 paths["raw"],
                 encoding="utf-8-sig",

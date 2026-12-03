@@ -209,3 +209,46 @@ def compute_segment_metrics(
             }
         )
     return results
+
+
+def compute_sliding_window_metrics(
+    rows: Sequence[Mapping[str, object]],
+    window_size: int = 100,
+    step: int = 1,
+) -> list[dict[str, object]]:
+    """Compute overlapping windows such as 1-100, 2-101, ... 201-300."""
+    if window_size <= 0 or step <= 0:
+        raise ValueError("window_size 和 step 必须大于 0")
+    if len(rows) < window_size:
+        return []
+
+    ordered_rows = sorted(
+        rows,
+        key=lambda row: _as_int(row.get("trial_index"), 1),
+    )
+    results: list[dict[str, object]] = []
+    last_start = len(ordered_rows) - window_size
+    for start_index in range(0, last_start + 1, step):
+        window_rows = ordered_rows[start_index : start_index + window_size]
+        start_trial = _as_int(window_rows[0].get("trial_index"), start_index + 1)
+        end_trial = _as_int(
+            window_rows[-1].get("trial_index"),
+            start_index + window_size,
+        )
+        metrics = compute_metrics(window_rows)
+        results.append(
+            {
+                "window_index": len(results) + 1,
+                "window": f"{start_trial}-{end_trial}",
+                "window_start_trial": start_trial,
+                "window_end_trial": end_trial,
+                "window_start_time": str(
+                    window_rows[0].get("trial_start_time", "")
+                ),
+                "window_end_time": str(
+                    window_rows[-1].get("trial_end_time", "")
+                ),
+                **metrics,
+            }
+        )
+    return results

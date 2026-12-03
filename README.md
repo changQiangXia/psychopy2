@@ -107,6 +107,7 @@ macOS 如果首次双击被系统拦截，可右键该文件并选择“打开�
 - 每段 90 个城市图片
 - 每段 5 个山地图片
 - 每段 5 个短视频 App 或中性 App 图片
+- 每固定 10 个试次恰好包含 1 个山地或 App 非 Go 刺激
 - 每个试次持续 1200 ms
 - 默认前 800 ms 交叉淡入融合，随后完全呈现 400 ms
 
@@ -230,7 +231,7 @@ python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 常用参数：
 
 - `--formal-trials`：正式试次数，默认 300
-- `--segment-size`：分段大小，默认 100
+- `--segment-size`：100 试次内部平衡段，默认 100，且必须是 10 的倍数
 - `--trial-duration`：单试次时长，默认 1.2 秒
 - `--fade-duration`：交叉融合时长，默认 0.8 秒
 - `--response-key`：Go 按键，默认 `space`
@@ -251,8 +252,14 @@ python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 
 - `raw_trials/*_trials.csv`：逐试次原始数据
 - `results/整体结果.csv`：每个会话一行
-- `results/分段结果.csv`：每个 100 试次段一行
+- `results/滑动窗口结果.csv`：每个长度 100、步长 1 的窗口一行
 - `results/练习结果.csv`：练习会话，不混入正式结果
+
+完整 300 试次会生成 201 个滑动窗口：
+
+```text
+1-100, 2-101, 3-102, ..., 201-300
+```
 
 逐试次数据包含：
 
@@ -272,7 +279,7 @@ python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 python grad_cpt.py --mode manager
 ```
 
-会在 `data/results/Excel导出/` 生成且只生成 5 个分段指标 Excel：
+会在 `data/results/Excel导出/` 生成且只生成 5 个滑动窗口指标 Excel：
 
 1. `平均反应时MeanRT.xlsx`
 2. `反应时标准差RTSD.xlsx`
@@ -280,7 +287,7 @@ python grad_cpt.py --mode manager
 4. `虚报率CER.xlsx`
 5. `漏报率OER.xlsx`
 
-其中 `虚报率CER.xlsx` 的 `分段结果` 工作表采用文档中的山地 No-Go
+每个指标文件有 201 个窗口列。其中 `虚报率CER.xlsx` 的 `滑动窗口` 工作表采用山地 No-Go
 口径，并额外提供 `App干扰` 和 `综合NoGo` 工作表。
 
 ## 9. 测试
@@ -293,18 +300,19 @@ python -m unittest discover -s tests -v
 
 - 菜单、练习、正式单组/双组、dry-run、prepare、manager 和 export 模式
 - 双组模式下首组中断后停止，不自动进入第二组
-- 三段 90/5/5 比例
+- 三段 90/5/5 比例及每 10 试次恰好 1 个非 Go
+- 300 试次生成 201 个长度 100 的滑动窗口
 - 图片不连续重复
 - 实验组/对照组 App 材料映射
 - 短练习序列边界
-- Hit、Miss、FA、CR 和分段指标
+- Hit、Miss、FA、CR 和滑动窗口指标
 - 完整会话、首个试次前中断和数据表头保存
 - 5 个 Excel 文件及工作表结构
 - 小屏、宽屏、竖屏和圆形刺激尺寸边界
 - 材料 ZIP 路径穿越、目录缺失和损坏图片
 - Windows 只保留一个 ASCII + CRLF 批处理文件
 
-当前测试数量为 30 项。
+当前测试数量为 32 项。
 
 ## 10. Windows 打包
 

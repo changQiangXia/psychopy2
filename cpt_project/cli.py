@@ -77,12 +77,12 @@ def _validate_args(args: argparse.Namespace) -> None:
         or args.fade_duration > args.trial_duration
     ):
         raise ValueError("--fade-duration 必须在 0 和 --trial-duration 之间")
-    if args.segment_size < 20:
-        raise ValueError("--segment-size 至少为 20，才能覆盖三类刺激")
+    if args.segment_size < 20 or args.segment_size % 10:
+        raise ValueError("--segment-size 至少为 20 且必须是 10 的倍数")
     if args.formal_trials <= 0 or args.formal_trials % args.segment_size:
         raise ValueError("--formal-trials 必须能被 --segment-size 整除")
-    if args.practice_trials < 3:
-        raise ValueError("--practice-trials 至少为 3")
+    if args.practice_trials < 10 or args.practice_trials % 10:
+        raise ValueError("--practice-trials 至少为 10 且必须是 10 的倍数")
     if args.screen < 0:
         raise ValueError("--screen 不能为负数")
     if not str(args.response_key).strip():

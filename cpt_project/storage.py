@@ -9,8 +9,13 @@ from typing import Mapping, Sequence
 
 import pandas as pd
 
-from .constants import GROUP_LABELS, SEGMENT_METRIC_FILES
-from .metrics import compute_metrics, compute_segment_metrics
+from .constants import (
+    DEFAULT_WINDOW_SIZE,
+    DEFAULT_WINDOW_STEP,
+    GROUP_LABELS,
+    SEGMENT_METRIC_FILES,
+)
+from .metrics import compute_metrics, compute_sliding_window_metrics
 from .models import Participant, SessionContext
 
 TRIAL_COLUMNS = [
@@ -133,13 +138,19 @@ def session_summary(
     }
 
 
-def segment_summary_rows(
+def window_summary_rows(
     context: SessionContext,
     rows: Sequence[Mapping[str, object]],
     started_at: str,
+    window_size: int = DEFAULT_WINDOW_SIZE,
+    window_step: int = DEFAULT_WINDOW_STEP,
 ) -> list[dict[str, object]]:
     summaries: list[dict[str, object]] = []
-    for segment_metrics in compute_segment_metrics(rows):
+    for window_metrics in compute_sliding_window_metrics(
+        rows,
+        window_size=window_size,
+        step=window_step,
+    ):
         summaries.append(
             {
                 "测试时间": started_at,
@@ -147,21 +158,24 @@ def segment_summary_rows(
                 "组别": GROUP_LABELS[context.group],
                 "编号": context.participant.participant_id,
                 "姓名": context.participant.name,
-                "分段": segment_metrics["segment"],
-                "分段开始时间": segment_metrics["segment_start_time"],
-                "分段结束时间": segment_metrics["segment_end_time"],
-                "试次数": segment_metrics["total_trials"],
-                "正确率": segment_metrics["accuracy"],
-                "标准CPT正确率": segment_metrics["primary_accuracy"],
-                "虚报率CER": segment_metrics["cer"],
-                "漏报率OER": segment_metrics["oer"],
-                "平均反应时MeanRT": segment_metrics["mean_rt_ms"],
-                "反应时标准差RTSD": segment_metrics["rtsd_ms"],
-                "反应时变异系数CV": segment_metrics["rtcv"],
-                "辨别力d'": segment_metrics["d_prime"],
-                "App错误按键率": segment_metrics["app_false_alarm_rate"],
-                "综合NoGo虚报率": segment_metrics["combined_cer"],
-                "综合辨别力d'": segment_metrics["combined_d_prime"],
+                "窗口序号": window_metrics["window_index"],
+                "窗口": window_metrics["window"],
+                "窗口开始试次": window_metrics["window_start_trial"],
+                "窗口结束试次": window_metrics["window_end_trial"],
+                "窗口开始时间": window_metrics["window_start_time"],
+                "窗口结束时间": window_metrics["window_end_time"],
+                "试次数": window_metrics["total_trials"],
+                "正确率": window_metrics["accuracy"],
+                "标准CPT正确率": window_metrics["primary_accuracy"],
+                "虚报率CER": window_metrics["cer"],
+                "漏报率OER": window_metrics["oer"],
+                "平均反应时MeanRT": window_metrics["mean_rt_ms"],
+                "反应时标准差RTSD": window_metrics["rtsd_ms"],
+                "反应时变异系数CV": window_metrics["rtcv"],
+                "辨别力d'": window_metrics["d_prime"],
+                "App错误按键率": window_metrics["app_false_alarm_rate"],
+                "综合NoGo虚报率": window_metrics["combined_cer"],
+                "综合辨别力d'": window_metrics["combined_d_prime"],
             }
         )
     return summaries
@@ -200,19 +214,19 @@ def save_session(
     overall_file = results_dir / "整体结果.csv"
     append_csv_rows([overall_row], overall_file, unique_key="会话ID")
 
-    segment_file = results_dir / "分段结果.csv"
-    segment_rows = segment_summary_rows(context, rows, started_at)
-    if segment_rows:
+    window_file = results_dir / "滑动窗口结果.csv"
+    window_rows = window_summary_rows(context, rows, started_at)
+    if window_rows:
         append_csv_rows(
-            segment_rows,
-            segment_file,
+            window_rows,
+            window_file,
             unique_key=None,
         )
 
     return {
         "raw": raw_file,
         "overall": overall_file,
-        "segments": segment_file,
+        "windows": window_file,
     }
 
 
@@ -222,40 +236,23 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
 
-def _segment_columns(frame: pd.DataFrame) -> list[str]:
-    segments = sorted(
-        {
-            int(value)
-            for value in frame["分段"].tolist()
-            if str(value).strip().isdigit()
-        }
-    )
-    return [f"第{segment}段" for segment in segments]
-
-
 def _metric_table(
-    segment_df: pd.DataFrame,
+    window_df: pd.DataFrame,
     metric_column: str,
-    segment_columns: list[str],
+    window_columns: list[str],
 ) -> pd.DataFrame:
     index_columns = ["编号", "姓名", "组别", "会话ID", "测试时间"]
-    pivot = segment_df.pivot_table(
+    pivot = window_df.pivot_table(
         index=index_columns,
-        columns="分段",
+        columns="窗口",
         values=metric_column,
         aggfunc="last",
     ).reset_index()
     pivot.columns.name = None
-    rename = {
-        segment: f"第{segment}段"
-        for segment in pivot.columns
-        if isinstance(segment, int)
-    }
-    pivot = pivot.rename(columns=rename)
-    for column in segment_columns:
+    for column in window_columns:
         if column not in pivot.columns:
             pivot[column] = ""
-    return pivot[index_columns + segment_columns]
+    return pivot[index_columns + window_columns]
 
 
 def export_five_metric_workbooks(
@@ -264,13 +261,19 @@ def export_five_metric_workbooks(
 ) -> list[Path]:
     """Export the five separately requested segment-metric Excel workbooks."""
     results_dir = get_results_dir(data_dir)
-    segment_df = _read_csv(results_dir / "分段结果.csv")
-    segment_df = segment_df.sort_values(
-        ["测试时间", "编号", "分段"],
+    window_df = _read_csv(results_dir / "滑动窗口结果.csv")
+    window_df["_窗口序号"] = pd.to_numeric(
+        window_df["窗口序号"],
+        errors="coerce",
+    )
+    window_df = window_df.sort_values(
+        ["测试时间", "编号", "_窗口序号"],
         ascending=[False, True, True],
     )
-    segment_columns = sorted(
-        [f"第{segment}段" for segment in segment_df["分段"].astype(int).unique()]
+    window_columns = (
+        window_df.drop_duplicates("窗口")
+        .sort_values("_窗口序号")["窗口"]
+        .tolist()
     )
 
     target = export_dir or results_dir / "Excel导出"
@@ -285,20 +288,20 @@ def export_five_metric_workbooks(
             "cer": "虚报率CER",
             "oer": "漏报率OER",
         }[metric_key]
-        table = _metric_table(segment_df, metric_column, segment_columns)
+        table = _metric_table(window_df, metric_column, window_columns)
         output = target / filename
         with pd.ExcelWriter(output, engine="openpyxl") as writer:
-            table.to_excel(writer, sheet_name="分段结果", index=False)
+            table.to_excel(writer, sheet_name="滑动窗口", index=False)
             if metric_key == "cer":
                 app_table = _metric_table(
-                    segment_df,
+                    window_df,
                     "App错误按键率",
-                    segment_columns,
+                    window_columns,
                 )
                 combined_table = _metric_table(
-                    segment_df,
+                    window_df,
                     "综合NoGo虚报率",
-                    segment_columns,
+                    window_columns,
                 )
                 app_table.to_excel(writer, sheet_name="App干扰", index=False)
                 combined_table.to_excel(writer, sheet_name="综合NoGo", index=False)
