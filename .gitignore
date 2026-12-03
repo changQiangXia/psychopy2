@@ -62,3 +62,6 @@ Desktop.ini
 
 # Local-only augmentation material
 augment/
+
+# Machine-specific Windows Python path
+/psy_python.txt

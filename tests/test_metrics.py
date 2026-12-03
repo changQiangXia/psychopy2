@@ -78,6 +78,28 @@ class MetricTests(unittest.TestCase):
         self.assertEqual([row["segment"] for row in segments], [1, 2])
         self.assertTrue(all(row["total_trials"] == 100 for row in segments))
 
+    def test_city_only_session_handles_missing_no_go(self) -> None:
+        rows = make_segment_rows()[:90]
+        metrics = compute_metrics(rows)
+        self.assertEqual(metrics["oer"], 0.0)
+        self.assertEqual(metrics["cer"], "")
+        self.assertEqual(metrics["d_prime"], "")
+        self.assertNotEqual(metrics["mean_rt_ms"], "")
+
+    def test_no_go_only_session_handles_missing_go(self) -> None:
+        rows = make_segment_rows()[90:]
+        metrics = compute_metrics(rows)
+        self.assertEqual(metrics["oer"], "")
+        self.assertEqual(metrics["cer"], 0.2)
+        self.assertEqual(metrics["mean_rt_ms"], "")
+        self.assertEqual(metrics["d_prime"], "")
+
+    def test_single_hit_has_zero_rtsd_without_division_error(self) -> None:
+        metrics = compute_metrics(make_segment_rows()[:1])
+        self.assertEqual(metrics["mean_rt_ms"], 500.0)
+        self.assertEqual(metrics["rtsd_ms"], 0.0)
+        self.assertEqual(metrics["rtcv"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

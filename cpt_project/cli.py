@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import random
+import sys
+from math import isfinite
 from pathlib import Path
 
 from .constants import (
@@ -67,16 +69,35 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _validate_args(args: argparse.Namespace) -> None:
-    if args.trial_duration <= 0:
-        raise ValueError("--trial-duration 必须大于 0")
-    if args.fade_duration < 0 or args.fade_duration > args.trial_duration:
+    if not isfinite(args.trial_duration) or args.trial_duration <= 0:
+        raise ValueError("--trial-duration 必须是大于 0 的有限数值")
+    if (
+        not isfinite(args.fade_duration)
+        or args.fade_duration < 0
+        or args.fade_duration > args.trial_duration
+    ):
         raise ValueError("--fade-duration 必须在 0 和 --trial-duration 之间")
+    if args.segment_size < 20:
+        raise ValueError("--segment-size 至少为 20，才能覆盖三类刺激")
     if args.formal_trials <= 0 or args.formal_trials % args.segment_size:
         raise ValueError("--formal-trials 必须能被 --segment-size 整除")
+    if args.practice_trials < 3:
+        raise ValueError("--practice-trials 至少为 3")
+    if args.screen < 0:
+        raise ValueError("--screen 不能为负数")
+    if not str(args.response_key).strip():
+        raise ValueError("--response-key 不能为空")
 
 
 def _groups_from_arg(value: str) -> list[str]:
     return [APP_EXPERIMENT, APP_CONTROL] if value == "both" else [value]
+
+
+def _participant_from_args(args: argparse.Namespace) -> Participant:
+    return Participant(
+        participant_id=str(args.participant_id).strip(),
+        name=str(args.name).strip(),
+    )
 
 
 def _dry_run(
@@ -140,7 +161,7 @@ def _run_with_gui(
     material_zip = Path(args.materials_zip) if args.materials_zip else None
     root = prepare_materials(base_dir, material_zip, materials_root)
     for group in groups:
-        run_session(
+        result = run_session(
             material_root=root,
             participant=participant,
             group=group,
@@ -148,6 +169,8 @@ def _run_with_gui(
             args=args,
             rng=random.Random(args.seed),
         )
+        if not result.completed:
+            break
 
 
 def _interactive_menu(args: argparse.Namespace, base_dir: Path) -> None:
@@ -166,7 +189,10 @@ def _interactive_menu(args: argparse.Namespace, base_dir: Path) -> None:
         if values is None or values[0] == "退出":
             return
         if values[0] == "管理者中心":
-            manager_center(Path(args.data_dir), export=True)
+            try:
+                manager_center(Path(args.data_dir), export=True)
+            except Exception as exc:
+                error_dialog(f"结果查看或导出失败：{exc}")
             continue
 
         participant = prompt_participant()
@@ -199,11 +225,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "prepare":
         material_zip = Path(args.materials_zip) if args.materials_zip else None
         materials_root = Path(args.materials_root) if args.materials_root else None
-        print(prepare_materials(base_dir, material_zip, materials_root))
+        try:
+            print(prepare_materials(base_dir, material_zip, materials_root))
+        except Exception as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     if args.mode in ("manager", "export"):
-        manager_center(Path(args.data_dir), export=True)
+        try:
+            manager_center(Path(args.data_dir), export=True)
+        except Exception as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     groups = _groups_from_arg(args.group)
@@ -216,17 +250,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        participant = Participant(
-            participant_id=args.participant_id,
-            name=args.name,
-        )
+        participant = _participant_from_args(args)
     except ValueError as exc:
         parser.error(f"{exc}；请提供 --name 和 --participant-id")
-    _run_with_gui(
-        args,
-        base_dir,
-        participant,
-        groups,
-        "practice" if args.mode == "practice" else "formal",
-    )
+    try:
+        _run_with_gui(
+            args,
+            base_dir,
+            participant,
+            groups,
+            "practice" if args.mode == "practice" else "formal",
+        )
+    except Exception as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
     return 0

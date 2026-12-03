@@ -42,3 +42,9 @@ class SessionContext:
     group: str
     session_id: str
     phase: str = "formal"
+
+
+@dataclass(frozen=True)
+class SessionResult:
+    paths: dict[str, Path]
+    completed: bool

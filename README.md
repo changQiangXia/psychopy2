@@ -74,6 +74,9 @@ python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
 - `mamba activate psy` 建议在 Miniforge Prompt 中执行
 - 如果已经使用 `conda init powershell` 初始化，也可以在 PowerShell 中激活
 - `cd /d` 用于同时切换盘符和目录，适合在 CMD/Miniforge Prompt 中使用
+- 如果 Miniforge 安装在非标准目录，可在项目根目录新建
+  `psy_python.txt`，文件第一行填写 `psy` 环境的完整 `python.exe` 路径，
+  不需要给路径加引号
 
 如果以后不重新配置环境，日常实验可以直接进入下一步。
 
@@ -288,6 +291,8 @@ python -m unittest discover -s tests -v
 
 测试覆盖：
 
+- 菜单、练习、正式单组/双组、dry-run、prepare、manager 和 export 模式
+- 双组模式下首组中断后停止，不自动进入第二组
 - 三段 90/5/5 比例
 - 图片不连续重复
 - 实验组/对照组 App 材料映射
@@ -295,8 +300,11 @@ python -m unittest discover -s tests -v
 - Hit、Miss、FA、CR 和分段指标
 - 完整会话、首个试次前中断和数据表头保存
 - 5 个 Excel 文件及工作表结构
+- 小屏、宽屏、竖屏和圆形刺激尺寸边界
+- 材料 ZIP 路径穿越、目录缺失和损坏图片
+- Windows 只保留一个 ASCII + CRLF 批处理文件
 
-当前测试数量为 12 项。
+当前测试数量为 30 项。
 
 ## 10. Windows 打包
 

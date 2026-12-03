@@ -33,8 +33,8 @@ def distributable_count(total: int, weights: tuple[float, float, float]) -> list
 
 
 def segment_counts(segment_size: int) -> tuple[int, int, int]:
-    if segment_size < 10:
-        raise ValueError("每段至少需要 10 个试次")
+    if segment_size < 20:
+        raise ValueError("每段至少需要 20 个试次，才能覆盖三类刺激")
     city, mountain, app = distributable_count(
         segment_size,
         (0.90, 0.05, 0.05),

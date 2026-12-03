@@ -24,7 +24,13 @@ from .constants import (
 )
 from .materials import load_stimulus_pools
 from .metrics import compute_metrics, classify_response
-from .models import Participant, SessionContext, StimulusPools, TrialSpec
+from .models import (
+    Participant,
+    SessionContext,
+    SessionResult,
+    StimulusPools,
+    TrialSpec,
+)
 from .sequence import build_practice_sequence, build_trial_sequence
 from .storage import make_session_id, save_session
 
@@ -105,8 +111,8 @@ def get_screen_size(screen_index: int) -> tuple[int, int]:
 def get_windowed_size(screen_index: int) -> list[int]:
     screen_width, screen_height = get_screen_size(screen_index)
     return [
-        min(1280, max(640, round(screen_width * 0.90))),
-        min(720, max(480, round(screen_height * 0.85))),
+        min(1280, max(1, screen_width - 80)),
+        min(720, max(1, screen_height - 100)),
     ]
 
 
@@ -174,6 +180,24 @@ def image_size(win: visual.Window, _path: Path) -> tuple[int, int]:
     return diameter, diameter
 
 
+def preload_stimuli(
+    win: visual.Window,
+    pools: StimulusPools,
+) -> dict[Path, visual.ImageStim]:
+    stimulus_cache: dict[Path, visual.ImageStim] = {}
+    for path in sorted({*pools.city, *pools.mountain, *pools.app}):
+        stimulus_cache[path] = visual.ImageStim(
+            win=win,
+            image=str(path),
+            units="pix",
+            size=image_size(win, path),
+            mask="circle",
+            texRes=512,
+            interpolate=True,
+        )
+    return stimulus_cache
+
+
 def show_feedback(
     win: visual.Window,
     correct: int,
@@ -203,10 +227,9 @@ def show_feedback(
 
 def run_trial(
     win: visual.Window,
-    previous_image: visual.ImageStim,
+    previous_image: visual.ImageStim | None,
     current_image: visual.ImageStim,
     trial: TrialSpec,
-    previous_stimulus: Path | None,
     response_key: str,
     trial_duration: float,
     fade_duration: float,
@@ -214,11 +237,6 @@ def run_trial(
 ) -> dict[str, object]:
     event.clearEvents(eventType="keyboard")
     trial_clock = core.Clock()
-    current_image.image = str(trial.stimulus_path)
-    current_image.size = image_size(win, trial.stimulus_path)
-    if previous_stimulus is not None:
-        previous_image.image = str(previous_stimulus)
-        previous_image.size = image_size(win, previous_stimulus)
     responded = False
     response_key_name = ""
     rt_s: float | None = None
@@ -239,7 +257,7 @@ def run_trial(
                 1.0,
                 max(0.0, elapsed / fade_duration if fade_duration else 1.0),
             )
-            if previous_stimulus is not None:
+            if previous_image is not None:
                 previous_image.opacity = 1.0 - alpha
                 previous_image.draw()
             current_image.opacity = alpha
@@ -319,7 +337,7 @@ def run_session(
     phase: str,
     args: Namespace,
     rng: random.Random,
-) -> dict[str, Path]:
+) -> SessionResult:
     pools = load_stimulus_pools(material_root, group)
     if phase == "practice":
         trials = build_practice_sequence(pools, rng, args.practice_trials)
@@ -343,58 +361,52 @@ def run_session(
         phase=phase,
     )
     win = create_window(args.windowed, getattr(args, "screen", 0))
-    # Present the window immediately while the first textures are initialized.
-    win.flip()
-    window_handle = getattr(win, "winHandle", None)
-    activate = getattr(window_handle, "activate", None)
-    if callable(activate):
-        activate()
-    visual.TextStim(
-        win=win,
-        text="Loading...",
-        color="white",
-        font="Arial",
-        height=0.025,
-    ).draw()
-    win.flip()
-    previous_image = visual.ImageStim(
-        win=win,
-        image=str(pools.city[0]),
-        units="pix",
-        mask="circle",
-        texRes=512,
-        interpolate=True,
-    )
-    current_image = visual.ImageStim(
-        win=win,
-        image=str(pools.city[0]),
-        units="pix",
-        mask="circle",
-        texRes=512,
-        interpolate=True,
-    )
-
+    stimulus_cache: dict[Path, visual.ImageStim] = {}
     rows: list[dict[str, object]] = []
-    previous_stimulus: Path | None = None
+    previous_image: visual.ImageStim | None = None
     completed = True
     started_at = wall_timestamp()
     try:
-        intro = (
-            f"{title}（{GROUP_LABELS[group]}）\n\n"
-            f"共 {len(trials)} 个试次，每试次 {args.trial_duration:.2f} 秒。\n"
-            f"城市图片按 {args.response_key.upper()}；"
-            "山地图片和 App 图片均不按键。\n\n"
-            "按空格开始，按 ESC 可中止。"
-        )
+        # Present the window immediately while textures are initialized.
+        win.flip()
+        window_handle = getattr(win, "winHandle", None)
+        activate = getattr(window_handle, "activate", None)
+        if callable(activate):
+            activate()
+        visual.TextStim(
+            win=win,
+            text="Loading...",
+            color="white",
+            font="Arial",
+            height=0.025,
+        ).draw()
+        win.flip()
+        stimulus_cache = preload_stimuli(win, pools)
+        phase_title_en = "Practice" if phase == "practice" else "Formal test"
+        if ui_font_name() == "Arial":
+            intro = (
+                f"{phase_title_en} ({group})\n\n"
+                f"Trials: {len(trials)}; duration: {args.trial_duration:.2f} s.\n"
+                f"Press {args.response_key.upper()} for city images.\n"
+                "Do not respond to mountain or App images.\n\n"
+                "Press Space to start; press ESC to stop."
+            )
+        else:
+            intro = (
+                f"{title}（{GROUP_LABELS[group]}）\n\n"
+                f"共 {len(trials)} 个试次，每试次 {args.trial_duration:.2f} 秒。\n"
+                f"城市图片按 {args.response_key.upper()}；"
+                "山地图片和 App 图片均不按键。\n\n"
+                "按空格开始，按 ESC 可中止。"
+            )
         show_text(win, intro)
 
         for trial in trials:
             row = run_trial(
                 win=win,
                 previous_image=previous_image,
-                current_image=current_image,
+                current_image=stimulus_cache[trial.stimulus_path],
                 trial=trial,
-                previous_stimulus=previous_stimulus,
                 response_key=args.response_key,
                 trial_duration=args.trial_duration,
                 fade_duration=args.fade_duration,
@@ -411,45 +423,76 @@ def run_session(
                 }
             )
             rows.append(row)
-            previous_stimulus = trial.stimulus_path
+            previous_image = stimulus_cache[trial.stimulus_path]
     except ExperimentAborted:
         completed = False
+    except Exception:
+        completed = False
+        raise
     finally:
         metrics = compute_metrics(rows)
-        paths = save_session(
-            data_dir=Path(args.data_dir),
-            context=context,
-            rows=rows,
-            configured_trials=configured_trials,
-            started_at=started_at,
-            completed=completed,
-        )
-        if completed:
-            rt_values = [
-                float(row["rt_ms"])
-                for row in rows
-                if row["stimulus_type"] == "Go" and row["rt_ms"] not in ("", None)
-            ]
-            rt_summary = (
-                f"平均 RT {mean(rt_values):.1f} ms，"
-                f"RTSD {pstdev(rt_values) if len(rt_values) > 1 else 0:.1f} ms"
-                if rt_values
-                else "没有可计算的反应时"
+        try:
+            paths = save_session(
+                data_dir=Path(args.data_dir),
+                context=context,
+                rows=rows,
+                configured_trials=configured_trials,
+                started_at=started_at,
+                completed=completed,
             )
-            try:
-                show_text(
-                    win,
-                    f"{title}结束。\n\n"
-                    f"正确率 {float(metrics['accuracy']):.1%}，"
-                    f"标准 CPT 正确率 {float(metrics['primary_accuracy']):.1%}\n"
-                    f"CER {metrics['cer']}，OER {metrics['oer']}\n"
-                    f"{rt_summary}\n\n按空格退出。",
+            if completed and rows:
+                rt_values = [
+                    float(row["rt_ms"])
+                    for row in rows
+                    if row["stimulus_type"] == "Go"
+                    and row["rt_ms"] not in ("", None)
+                ]
+                rt_summary_cn = (
+                    f"平均 RT {mean(rt_values):.1f} ms，"
+                    f"RTSD {pstdev(rt_values) if len(rt_values) > 1 else 0:.1f} ms"
+                    if rt_values
+                    else "没有可计算的反应时"
                 )
-            except ExperimentAborted:
+                rt_summary_en = (
+                    f"Mean RT {mean(rt_values):.1f} ms; "
+                    f"RTSD {pstdev(rt_values) if len(rt_values) > 1 else 0:.1f} ms"
+                    if rt_values
+                    else "No valid response times"
+                )
+                try:
+                    if ui_font_name() == "Arial":
+                        result_text = (
+                            f"{phase_title_en} complete.\n\n"
+                            f"Accuracy: {float(metrics['accuracy']):.1%}; "
+                            f"primary CPT accuracy: "
+                            f"{float(metrics['primary_accuracy']):.1%}\n"
+                            f"CER {metrics['cer']}; OER {metrics['oer']}\n"
+                            f"{rt_summary_en}\n\nPress Space to exit."
+                        )
+                    else:
+                        result_text = (
+                            f"{title}结束。\n\n"
+                            f"正确率 {float(metrics['accuracy']):.1%}，"
+                            f"标准 CPT 正确率 "
+                            f"{float(metrics['primary_accuracy']):.1%}\n"
+                            f"CER {metrics['cer']}，OER {metrics['oer']}\n"
+                            f"{rt_summary_cn}\n\n按空格退出。"
+                        )
+                    show_text(win, result_text)
+                except ExperimentAborted:
+                    pass
+        finally:
+            for stimulus in stimulus_cache.values():
+                try:
+                    stimulus.clearTextures()
+                except Exception:
+                    pass
+            try:
+                win.close()
+            except Exception:
                 pass
-        win.close()
-        core.wait(0.1)
-    return paths
+            core.wait(0.1)
+    return SessionResult(paths=paths, completed=completed)
 
 
 def prompt_participant() -> Participant | None:

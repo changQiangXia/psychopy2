@@ -27,6 +27,8 @@ class SequenceTests(unittest.TestCase):
     def test_distribution_preserves_total(self) -> None:
         self.assertEqual(sum(distributable_count(20, (0.9, 0.05, 0.05))), 20)
         self.assertEqual(segment_counts(100), (90, 5, 5))
+        with self.assertRaises(ValueError):
+            segment_counts(19)
 
     def test_formal_sequence_has_three_exact_segments(self) -> None:
         for group in (APP_EXPERIMENT, APP_CONTROL):

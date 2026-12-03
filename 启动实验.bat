@@ -5,6 +5,10 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 
 set "PYTHON_EXE="
+if defined PSY_PYTHON set "PYTHON_EXE=%PSY_PYTHON%"
+if not defined PYTHON_EXE if exist "%~dp0psy_python.txt" (
+  set /p PYTHON_EXE=<"%~dp0psy_python.txt"
+)
 for %%P in (
   "%CONDA_PREFIX%\python.exe"
   "%USERPROFILE%\miniforge3\envs\psy\python.exe"
