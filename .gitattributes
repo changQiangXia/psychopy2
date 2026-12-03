@@ -1,0 +1,17 @@
+* text=auto
+
+# Shell and Python sources
+*.py text eol=lf
+*.md text eol=lf
+*.command text eol=lf
+*.sh text eol=lf
+
+# Native Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary project assets
+*.docx binary
+*.xlsx binary
+*.zip binary

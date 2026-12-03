@@ -8,6 +8,7 @@
 ```text
 .
 ├── .gitignore
+├── .gitattributes
 ├── LICENSE
 ├── grad_cpt.py            # 程序入口
 ├── 启动实验.command        # macOS 双击启动

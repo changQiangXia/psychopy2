@@ -6,10 +6,16 @@ set "PYTHONUTF8=1"
 
 set "PYTHON_EXE="
 for %%P in (
+  "%CONDA_PREFIX%\python.exe"
   "%USERPROFILE%\miniforge3\envs\psy\python.exe"
   "%USERPROFILE%\miniconda3\envs\psy\python.exe"
   "%USERPROFILE%\anaconda3\envs\psy\python.exe"
-  "D:\App\anaconda\anaconda\envs\psy\python.exe"
+  "%LOCALAPPDATA%\miniforge3\envs\psy\python.exe"
+  "%LOCALAPPDATA%\miniconda3\envs\psy\python.exe"
+  "%LOCALAPPDATA%\anaconda3\envs\psy\python.exe"
+  "%ProgramData%\miniforge3\envs\psy\python.exe"
+  "%ProgramData%\miniconda3\envs\psy\python.exe"
+  "%ProgramData%\anaconda3\envs\psy\python.exe"
 ) do (
   if not defined PYTHON_EXE if exist "%%~P" set "PYTHON_EXE=%%~P"
 )
@@ -21,16 +27,17 @@ if not defined PYTHON_EXE (
     if errorlevel 1 pause
     exit /b
   )
-  echo 未找到 psy 环境。
-  echo 请先运行：mamba create -n psy python=3.10 pip -y
+  echo ERROR: The psy environment was not found.
+  echo Create it with: mamba create -n psy python=3.10 pip -y
   pause
   exit /b 1
 )
 
 "%PYTHON_EXE%" -c "import psychopy" >nul 2>&1
 if errorlevel 1 (
-  echo psy 环境缺少依赖。
-  echo 请运行："%PYTHON_EXE%" -m pip install -r requirements.txt
+  echo ERROR: PsychoPy is missing from the psy environment.
+  echo Install dependencies with:
+  echo "%PYTHON_EXE%" -m pip install -r requirements.txt
   pause
   exit /b 1
 )
