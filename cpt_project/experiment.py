@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import random
+import sys
 import time
 from argparse import Namespace
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from statistics import mean, pstdev
 from typing import Sequence
 
-from PIL import Image
-from psychopy import core, event, gui, visual
+import pyglet.canvas
+from psychopy import core, event, gui, logging as psychopy_logging, visual
+from psychopy.visual.textbox2 import allFonts
 
 from .constants import (
     APP_CONTROL,
@@ -26,6 +29,8 @@ from .sequence import build_practice_sequence, build_trial_sequence
 from .storage import make_session_id, save_session
 
 PRACTICE_FEEDBACK_DURATION = 0.35
+STIMULUS_WIDTH_RATIO = 0.34
+STIMULUS_HEIGHT_RATIO = 0.36
 
 
 class ExperimentAborted(Exception):
@@ -42,29 +47,95 @@ def error_dialog(message: str) -> None:
     info_dialog("错误", message)
 
 
+@lru_cache(maxsize=1)
+def ui_font_name() -> str:
+    available = {
+        name.casefold(): name
+        for name in allFonts.getFontFamilyNames()
+    }
+    if sys.platform == "win32":
+        candidates = (
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+            "SimHei",
+            "Arial Unicode MS",
+            "Noto Sans CJK SC",
+        )
+    elif sys.platform == "darwin":
+        candidates = (
+            "Hiragino Sans GB",
+            "Heiti SC",
+            "Heiti TC",
+            "Songti SC",
+            "Arial Unicode MS",
+            "Noto Serif CJK SC",
+        )
+    else:
+        candidates = (
+            "Noto Sans CJK SC",
+            "Noto Sans CJK JP",
+            "WenQuanYi Zen Hei",
+            "Arial Unicode MS",
+            "Noto Serif CJK SC",
+        )
+
+    for candidate in candidates:
+        matched = available.get(candidate.casefold())
+        if matched:
+            return matched
+    return "Arial"
+
+
 def wall_timestamp(seconds: float | None = None) -> str:
     if seconds is None:
         seconds = time.time()
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
-def create_window(windowed: bool) -> visual.Window:
+def get_screen_size(screen_index: int) -> tuple[int, int]:
+    screens = pyglet.canvas.get_display().get_screens()
+    if screen_index < 0 or screen_index >= len(screens):
+        raise ValueError(
+            f"显示器编号 {screen_index} 不存在；可用范围是 0 到 {len(screens) - 1}"
+        )
+    screen = screens[screen_index]
+    return int(screen.width), int(screen.height)
+
+
+def get_windowed_size(screen_index: int) -> list[int]:
+    screen_width, screen_height = get_screen_size(screen_index)
+    return [
+        min(1280, max(640, round(screen_width * 0.90))),
+        min(720, max(480, round(screen_height * 0.85))),
+    ]
+
+
+def get_text_box_size(win: visual.Window) -> tuple[float, float]:
+    window_width, window_height = [max(1, int(value)) for value in win.size]
+    aspect_ratio = window_width / window_height
+    return min(1.2, max(0.5, aspect_ratio * 0.90)), 0.72
+
+
+def create_window(windowed: bool, screen_index: int = 0) -> visual.Window:
     kwargs = {
-        "size": [1280, 720],
+        "size": (
+            get_windowed_size(screen_index)
+            if windowed
+            else [1280, 720]
+        ),
         "fullscr": not windowed,
+        "screen": screen_index,
         "color": "black",
         "units": "height",
         "useFBO": False,
     }
+    previous_level = psychopy_logging.console.level
+    psychopy_logging.console.setLevel(psychopy_logging.ERROR)
     try:
-        return visual.Window(
-            winType="glfw",
-            multiSample=True,
-            numSamples=4,
-            **kwargs,
-        )
-    except Exception:
-        return visual.Window(**kwargs)
+        win = visual.Window(**kwargs)
+    finally:
+        psychopy_logging.console.setLevel(previous_level)
+    return win
 
 
 def show_text(
@@ -72,13 +143,21 @@ def show_text(
     message: str,
     wait_keys: Sequence[str] = ("space",),
 ) -> None:
-    visual.TextStim(
+    text_width, text_height = get_text_box_size(win)
+    visual.TextBox2(
         win=win,
         text=message,
         color="white",
-        height=0.04,
-        wrapWidth=1.4,
-        alignText="left",
+        font=ui_font_name(),
+        letterHeight=0.035,
+        size=(text_width, text_height),
+        pos=(0, 0),
+        anchor="center",
+        alignment="left",
+        lineSpacing=1.35,
+        borderWidth=0,
+        padding=0,
+        lineBreaking="anywhere",
     ).draw()
     win.flip()
     keys = event.waitKeys(keyList=list(wait_keys) + ["escape"])
@@ -86,19 +165,19 @@ def show_text(
         raise ExperimentAborted("被试按下 ESC")
 
 
-def image_size(win: visual.Window, path: Path) -> tuple[int, int]:
-    try:
-        with Image.open(path) as image:
-            width, height = image.size
-    except Exception:
-        width = height = 512
+def image_size(win: visual.Window, _path: Path) -> tuple[int, int]:
+    """Return one fixed display size for every stimulus class."""
     window_width, window_height = [max(1, int(value)) for value in win.size]
-    scale = min(
-        window_width * 0.82 / width,
-        window_height * 0.82 / height,
-        1.5,
+    diameter = max(
+        1,
+        round(
+            min(
+                window_width * STIMULUS_WIDTH_RATIO,
+                window_height * STIMULUS_HEIGHT_RATIO,
+            )
+        ),
     )
-    return max(1, round(width * scale)), max(1, round(height * scale))
+    return diameter, diameter
 
 
 def show_feedback(
@@ -106,13 +185,25 @@ def show_feedback(
     correct: int,
     duration: float = PRACTICE_FEEDBACK_DURATION,
 ) -> None:
-    feedback = visual.TextStim(
+    font_name = ui_font_name()
+    if font_name == "Arial":
+        label = "CORRECT" if correct else "WRONG"
+    else:
+        label = "正确" if correct else "错误"
+    feedback = visual.TextBox2(
         win=win,
-        text="正确" if correct else "错误",
+        text=label,
         color="lime" if correct else "red",
-        height=0.05,
-        bold=True,
-        pos=(0, -0.42),
+        font=font_name,
+        letterHeight=0.05,
+        size=(0.4, 0.16),
+        pos=(0, -0.4),
+        anchor="center",
+        alignment="center",
+        lineSpacing=1.2,
+        borderWidth=0,
+        padding=0,
+        lineBreaking="anywhere",
     )
     clock = core.Clock()
     while clock.getTime() < duration:
@@ -137,6 +228,9 @@ def run_trial(
     trial_clock = core.Clock()
     current_image.image = str(trial.stimulus_path)
     current_image.size = image_size(win, trial.stimulus_path)
+    if previous_stimulus is not None:
+        previous_image.image = str(previous_stimulus)
+        previous_image.size = image_size(win, previous_stimulus)
     responded = False
     response_key_name = ""
     rt_s: float | None = None
@@ -158,8 +252,6 @@ def run_trial(
                 max(0.0, elapsed / fade_duration if fade_duration else 1.0),
             )
             if previous_stimulus is not None:
-                previous_image.image = str(previous_stimulus)
-                previous_image.size = image_size(win, previous_stimulus)
                 previous_image.opacity = 1.0 - alpha
                 previous_image.draw()
             current_image.opacity = alpha
@@ -262,23 +354,27 @@ def run_session(
         session_id=session_id,
         phase=phase,
     )
-    win = create_window(args.windowed)
+    win = create_window(args.windowed, getattr(args, "screen", 0))
+    # Present the window immediately while the first textures are initialized.
+    win.flip()
+    window_handle = getattr(win, "winHandle", None)
+    activate = getattr(window_handle, "activate", None)
+    if callable(activate):
+        activate()
     previous_image = visual.ImageStim(
         win=win,
         image=str(pools.city[0]),
         units="pix",
-        mask="raisedCos",
-        maskParams={"fringeWidth": 0.02},
-        texRes=2048,
+        mask="circle",
+        texRes=512,
         interpolate=True,
     )
     current_image = visual.ImageStim(
         win=win,
         image=str(pools.city[0]),
         units="pix",
-        mask="raisedCos",
-        maskParams={"fringeWidth": 0.02},
-        texRes=2048,
+        mask="circle",
+        texRes=512,
         interpolate=True,
     )
 

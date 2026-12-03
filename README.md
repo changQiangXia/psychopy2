@@ -209,16 +209,16 @@ python grad_cpt.py --mode formal --group control --dry-run --seed 42
 Windows CMD 和 PowerShell 不适用上面的反斜杠 `\` 续行语法，需要使用单行命令：
 
 ```bat
-:: 实验组正式测试
+REM 实验组正式测试
 python grad_cpt.py --mode formal --group experiment --name demo --participant-id 001 --windowed
 
-:: 对照组正式测试
+REM 对照组正式测试
 python grad_cpt.py --mode formal --group control --name demo --participant-id 002 --windowed
 
-:: 两组连续测试
+REM 两组连续测试
 python grad_cpt.py --mode formal --group both --name demo --participant-id 003 --windowed
 
-:: 序列检查
+REM 序列检查
 python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 ```
 
@@ -234,6 +234,7 @@ python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 - `--data-dir`：结果目录，默认 `data`
 - `--seed`：随机种子
 - `--windowed`：窗口模式
+- `--screen`：运行实验的显示器编号，主屏为 `0`
 - `--dry-run`：只校验材料和序列
 - `--mode prepare`：只解压材料并退出
 - `--mode export`：等同于 `--mode manager`

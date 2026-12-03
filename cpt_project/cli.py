@@ -56,6 +56,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--response-key", default=DEFAULT_RESPONSE_KEY)
     parser.add_argument("--windowed", action="store_true")
+    parser.add_argument(
+        "--screen",
+        type=int,
+        default=0,
+        help="Display index (0 is the primary display).",
+    )
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
