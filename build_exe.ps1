@@ -1,12 +1,16 @@
 param(
-    [string]$PythonExe = "D:\App\anaconda\anaconda\envs\psy\python.exe",
+    [string]$PythonExe = "$env:CONDA_PREFIX\python.exe",
     [string]$EntryScript = "grad_cpt.py",
     [string]$AppName = "GradCPT",
     [switch]$CleanFirst
 )
 
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
 
+if (-not $PythonExe -or $PythonExe -eq "\python.exe") {
+    throw "No active Python environment. Activate psy first: mamba activate psy"
+}
 if (-not (Test-Path $PythonExe)) {
     throw "Python executable not found: $PythonExe"
 }
@@ -29,7 +33,7 @@ if ($CleanFirst) {
     if (Test-Path ".\$AppName.spec") { Remove-Item ".\$AppName.spec" -Force }
 }
 
-$args = @(
+$pyinstallerArgs = @(
     "-m", "PyInstaller",
     "--noconfirm",
     "--clean",
@@ -48,22 +52,26 @@ $args = @(
 )
 
 Write-Host "Running PyInstaller..."
-& $PythonExe @args
+& $PythonExe @pyinstallerArgs
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE"
 }
 
-$outDir = Join-Path (Join-Path (Get-Location) "dist") $AppName
+$outDir = Join-Path $PSScriptRoot (Join-Path "dist" $AppName)
 if (-not (Test-Path $outDir)) {
     throw "Build finished but output folder not found: $outDir"
 }
 
-$materialZip = ".\newData\程序材料.zip"
-if (Test-Path $materialZip) {
-    Copy-Item $materialZip (Join-Path $outDir "程序材料.zip") -Force
-    Write-Host "Copied 程序材料.zip to output folder."
+$materialDir = Join-Path $PSScriptRoot "newData"
+$materialZip = Get-ChildItem -LiteralPath $materialDir -Filter "*.zip" -File |
+    Sort-Object Name |
+    Select-Object -First 1
+if (-not $materialZip) {
+    throw "No material ZIP found in: $materialDir"
 }
+Copy-Item -LiteralPath $materialZip.FullName -Destination (Join-Path $outDir $materialZip.Name) -Force
+Write-Host "Copied material ZIP to output folder."
 
 Write-Host ""
 Write-Host "Build done."

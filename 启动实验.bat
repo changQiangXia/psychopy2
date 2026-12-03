@@ -11,7 +11,7 @@ for %%P in (
   "%USERPROFILE%\anaconda3\envs\psy\python.exe"
   "D:\App\anaconda\anaconda\envs\psy\python.exe"
 ) do (
-  if not defined PYTHON_EXE if exist %%~P set "PYTHON_EXE=%%~P"
+  if not defined PYTHON_EXE if exist "%%~P" set "PYTHON_EXE=%%~P"
 )
 
 if not defined PYTHON_EXE (

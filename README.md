@@ -34,6 +34,8 @@
 - openpyxl：3.1.5
 - Pillow：11.3.0
 
+### macOS / Linux
+
 创建和安装：
 
 ```bash
@@ -51,6 +53,26 @@ python -m pip install -r requirements.txt
 ```bash
 python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
 ```
+
+### Windows
+
+打开开始菜单中的 **Miniforge Prompt**，然后执行：
+
+```bat
+mamba create -n psy python=3.10 pip -y
+mamba activate psy
+cd /d "D:\path\to\psychopy-main"
+set PYTHONUTF8=1
+python -m pip install -r requirements.txt
+python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
+```
+
+注意：
+
+- Windows 的路径分隔符是 `\`，不要使用 `/path/to/psychopy-main`
+- `mamba activate psy` 建议在 Miniforge Prompt 中执行
+- 如果已经使用 `conda init powershell` 初始化，也可以在 PowerShell 中激活
+- `cd /d` 用于同时切换盘符和目录，适合在 CMD/Miniforge Prompt 中使用
 
 如果以后不重新配置环境，日常实验可以直接进入下一步。
 
@@ -130,6 +152,8 @@ macOS 如果首次双击被系统拦截，可右键该文件并选择“打开�
 python grad_cpt.py
 ```
 
+### macOS / Linux
+
 实验组正式测试：
 
 ```bash
@@ -178,6 +202,26 @@ python grad_cpt.py \
 python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 python grad_cpt.py --mode formal --group control --dry-run --seed 42
 ```
+
+### Windows
+
+Windows CMD 和 PowerShell 不适用上面的反斜杠 `\` 续行语法，需要使用单行命令：
+
+```bat
+:: 实验组正式测试
+python grad_cpt.py --mode formal --group experiment --name demo --participant-id 001 --windowed
+
+:: 对照组正式测试
+python grad_cpt.py --mode formal --group control --name demo --participant-id 002 --windowed
+
+:: 两组连续测试
+python grad_cpt.py --mode formal --group both --name demo --participant-id 003 --windowed
+
+:: 序列检查
+python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
+```
+
+使用双击启动器 `启动实验.bat` 时不需要执行这些命令。
 
 常用参数：
 
@@ -254,12 +298,15 @@ python -m unittest discover -s tests -v
 
 ## 10. Windows 打包
 
-```powershell
+在 Miniforge Prompt 中进入项目目录并执行：
+
+```bat
+cd /d "D:\path\to\psychopy-main"
 mamba activate psy
-powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 `
-  -PythonExe "$env:CONDA_PREFIX\python.exe" `
-  -CleanFirst
+powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -CleanFirst
 ```
+
+脚本会自动使用当前 `psy` 环境的 Python，在缺少 PyInstaller 时自动安装，然后执行打包。
 
 产物位于 `dist\GradCPT\GradCPT.exe`。脚本会一并复制
 `newData\程序材料.zip`。
