@@ -110,10 +110,10 @@ def get_windowed_size(screen_index: int) -> list[int]:
     ]
 
 
-def get_text_box_size(win: visual.Window) -> tuple[float, float]:
+def get_text_wrap_width(win: visual.Window) -> float:
     window_width, window_height = [max(1, int(value)) for value in win.size]
     aspect_ratio = window_width / window_height
-    return min(1.2, max(0.5, aspect_ratio * 0.90)), 0.72
+    return min(1.2, max(0.5, aspect_ratio * 0.90))
 
 
 def create_window(windowed: bool, screen_index: int = 0) -> visual.Window:
@@ -143,21 +143,15 @@ def show_text(
     message: str,
     wait_keys: Sequence[str] = ("space",),
 ) -> None:
-    text_width, text_height = get_text_box_size(win)
-    visual.TextBox2(
+    visual.TextStim(
         win=win,
         text=message,
         color="white",
         font=ui_font_name(),
-        letterHeight=0.035,
-        size=(text_width, text_height),
+        height=0.035,
+        wrapWidth=get_text_wrap_width(win),
+        alignText="left",
         pos=(0, 0),
-        anchor="center",
-        alignment="left",
-        lineSpacing=1.35,
-        borderWidth=0,
-        padding=0,
-        lineBreaking="anywhere",
     ).draw()
     win.flip()
     keys = event.waitKeys(keyList=list(wait_keys) + ["escape"])
@@ -190,20 +184,14 @@ def show_feedback(
         label = "CORRECT" if correct else "WRONG"
     else:
         label = "正确" if correct else "错误"
-    feedback = visual.TextBox2(
+    feedback = visual.TextStim(
         win=win,
         text=label,
         color="lime" if correct else "red",
         font=font_name,
-        letterHeight=0.05,
-        size=(0.4, 0.16),
+        height=0.05,
         pos=(0, -0.4),
-        anchor="center",
-        alignment="center",
-        lineSpacing=1.2,
-        borderWidth=0,
-        padding=0,
-        lineBreaking="anywhere",
+        alignText="center",
     )
     clock = core.Clock()
     while clock.getTime() < duration:
@@ -361,6 +349,14 @@ def run_session(
     activate = getattr(window_handle, "activate", None)
     if callable(activate):
         activate()
+    visual.TextStim(
+        win=win,
+        text="Loading...",
+        color="white",
+        font="Arial",
+        height=0.025,
+    ).draw()
+    win.flip()
     previous_image = visual.ImageStim(
         win=win,
         image=str(pools.city[0]),
