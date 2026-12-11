@@ -65,3 +65,6 @@ augment/
 
 # Machine-specific Windows Python path
 /psy_python.txt
+
+# Local-only revision document
+/程序的修改.docx

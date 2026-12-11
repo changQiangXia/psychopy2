@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from statistics import NormalDist, mean, pstdev
+from statistics import NormalDist, mean, pstdev, stdev
 from typing import Iterable, Mapping, Sequence
 
 from .constants import CITIES, MOUNTAINS
@@ -249,6 +249,83 @@ def compute_sliding_window_metrics(
                     window_rows[-1].get("trial_end_time", "")
                 ),
                 **metrics,
+            }
+        )
+    return results
+
+
+def compute_event_stage_metrics(
+    rows: Sequence[Mapping[str, object]],
+) -> list[dict[str, object]]:
+    """Aggregate city Go outcomes for event-locked baseline/early/middle/late."""
+    stage_order = ("baseline", "early", "middle", "late")
+    results: list[dict[str, object]] = []
+    baseline_cv: float | None = None
+    baseline_rt: float | None = None
+    baseline_oer: float | None = None
+
+    for stage in stage_order:
+        stage_rows = [
+            row
+            for row in rows
+            if row.get("event_stage") == stage
+            and row.get("stimulus_kind") == CITIES
+        ]
+        go_count = len(stage_rows)
+        miss_count = sum(
+            _as_int(row.get("responded")) == 0 for row in stage_rows
+        )
+        correct_rts_ms = [
+            rt_ms
+            for row in stage_rows
+            if _as_int(row.get("responded")) == 1
+            for rt_ms in [_extract_rt_ms(row)]
+            if rt_ms is not None
+        ]
+        mean_rt_ms = mean(correct_rts_ms) if correct_rts_ms else None
+        rtsd_ms = (
+            stdev(correct_rts_ms)
+            if len(correct_rts_ms) >= 2
+            else (0.0 if len(correct_rts_ms) == 1 else None)
+        )
+        cv = (
+            rtsd_ms / mean_rt_ms
+            if mean_rt_ms not in (None, 0) and rtsd_ms is not None
+            else None
+        )
+        oer = _rate(miss_count, go_count)
+
+        if stage == "baseline":
+            baseline_cv = cv
+            baseline_rt = mean_rt_ms
+            baseline_oer = oer
+
+        results.append(
+            {
+                "阶段": stage,
+                "Go数": go_count,
+                "漏报数": miss_count,
+                "有效正确Go": len(correct_rts_ms),
+                "Mean RT": _round_or_blank(mean_rt_ms, 3),
+                "RTSD": _round_or_blank(rtsd_ms, 3),
+                "CV": _round_or_blank(cv),
+                "OER": _round_or_blank(oer),
+                "ΔCV": _round_or_blank(
+                    cv - baseline_cv
+                    if cv is not None and baseline_cv is not None
+                    else None
+                ),
+                "ΔMean RT": _round_or_blank(
+                    mean_rt_ms - baseline_rt
+                    if mean_rt_ms is not None and baseline_rt is not None
+                    else None,
+                    3,
+                ),
+                "ΔOER": _round_or_blank(
+                    oer - baseline_oer
+                    if oer is not None and baseline_oer is not None
+                    else None
+                ),
             }
         )
     return results

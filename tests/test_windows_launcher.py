@@ -22,6 +22,7 @@ class WindowsLauncherTests(unittest.TestCase):
         self.assertIn(b"grad_cpt.py", content)
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("/psy_python.txt", gitignore)
+        self.assertIn("/程序的修改.docx", gitignore)
 
 
 if __name__ == "__main__":

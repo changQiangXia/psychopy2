@@ -15,7 +15,11 @@ from .constants import (
     GROUP_LABELS,
     SEGMENT_METRIC_FILES,
 )
-from .metrics import compute_metrics, compute_sliding_window_metrics
+from .metrics import (
+    compute_event_stage_metrics,
+    compute_metrics,
+    compute_sliding_window_metrics,
+)
 from .models import Participant, SessionContext
 
 TRIAL_COLUMNS = [
@@ -37,6 +41,9 @@ TRIAL_COLUMNS = [
     "correct",
     "error_type",
     "trial_duration_s",
+    "app_event_id",
+    "event_stage",
+    "随机种子",
     "会话ID",
     "阶段",
     "组别",
@@ -114,6 +121,7 @@ def session_summary(
         "组别": GROUP_LABELS[context.group],
         "编号": context.participant.participant_id,
         "姓名": context.participant.name,
+        "随机种子": context.random_seed,
         "试次数": metrics.get("total_trials", 0),
         "配置试次数": configured_trials,
         "完成状态": "完成" if completed else "中断",
@@ -158,6 +166,7 @@ def window_summary_rows(
                 "组别": GROUP_LABELS[context.group],
                 "编号": context.participant.participant_id,
                 "姓名": context.participant.name,
+                "随机种子": context.random_seed,
                 "窗口序号": window_metrics["window_index"],
                 "窗口": window_metrics["window"],
                 "窗口开始试次": window_metrics["window_start_trial"],
@@ -176,6 +185,54 @@ def window_summary_rows(
                 "App错误按键率": window_metrics["app_false_alarm_rate"],
                 "综合NoGo虚报率": window_metrics["combined_cer"],
                 "综合辨别力d'": window_metrics["combined_d_prime"],
+            }
+        )
+    return summaries
+
+
+def event_stage_summary_rows(
+    context: SessionContext,
+    rows: Sequence[Mapping[str, object]],
+    started_at: str,
+) -> list[dict[str, object]]:
+    if not any(row.get("event_stage") for row in rows):
+        return []
+    stage_labels = {
+        "baseline": "基线",
+        "early": "早期",
+        "middle": "中期",
+        "late": "晚期",
+    }
+    clue_label = "短视频" if context.group == "experiment" else "中性"
+
+    def percent(value: object) -> float | str:
+        if value in ("", None):
+            return ""
+        return round(float(value) * 100, 3)
+
+    summaries: list[dict[str, object]] = []
+    for stage_metrics in compute_event_stage_metrics(rows):
+        summaries.append(
+            {
+                "测试时间": started_at,
+                "会话ID": context.session_id,
+                "线索": clue_label,
+                "阶段": stage_labels[stage_metrics["阶段"]],
+                "编号": context.participant.participant_id,
+                "姓名": context.participant.name,
+                "随机种子": context.random_seed,
+                "Go数": stage_metrics["Go数"],
+                "漏报数": stage_metrics["漏报数"],
+                "有效正确Go": stage_metrics["有效正确Go"],
+                "Mean RT": stage_metrics["Mean RT"],
+                "RTSD": stage_metrics["RTSD"],
+                "CV": stage_metrics["CV"],
+                "OER": percent(stage_metrics["OER"]),
+                "OER比例": stage_metrics["OER"],
+                "ΔCV": stage_metrics["ΔCV"],
+                "ΔMean RT": stage_metrics["ΔMean RT"],
+                "ΔOER": percent(stage_metrics["ΔOER"]),
+                "ΔOER比例": stage_metrics["ΔOER"],
             }
         )
     return summaries
@@ -223,10 +280,20 @@ def save_session(
             unique_key=None,
         )
 
+    event_file = results_dir / "事件锁定结果.csv"
+    event_rows = event_stage_summary_rows(context, rows, started_at)
+    if event_rows:
+        append_csv_rows(
+            event_rows,
+            event_file,
+            unique_key=None,
+        )
+
     return {
         "raw": raw_file,
         "overall": overall_file,
         "windows": window_file,
+        "event_locked": event_file,
     }
 
 

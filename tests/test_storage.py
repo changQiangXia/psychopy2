@@ -38,6 +38,7 @@ def make_rows() -> list[dict[str, object]]:
                     "stimulus_kind": kind,
                     "responded": responded,
                     "rt_ms": rt_ms,
+                    "event_stage": "baseline" if kind == CITIES else "",
                     "trial_start_time": "2026-12-02 10:00:00.000",
                     "trial_end_time": "2026-12-02 10:00:01.200",
                 }
@@ -54,6 +55,7 @@ class StorageTests(unittest.TestCase):
                 group=APP_EXPERIMENT,
                 session_id="001_formal_experiment_20261202_100000_000",
                 phase="formal",
+                random_seed=42,
             )
             paths = save_session(
                 data_dir=root,
@@ -66,6 +68,7 @@ class StorageTests(unittest.TestCase):
             self.assertTrue(paths["raw"].exists())
             self.assertTrue(paths["overall"].exists())
             self.assertTrue(paths["windows"].exists())
+            self.assertTrue(paths["event_locked"].exists())
             windows = pd.read_csv(
                 paths["windows"],
                 encoding="utf-8-sig",
@@ -75,6 +78,20 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(len(windows), 201)
             self.assertEqual(windows.iloc[0]["窗口"], "1-100")
             self.assertEqual(windows.iloc[-1]["窗口"], "201-300")
+            overall = pd.read_csv(
+                paths["overall"],
+                encoding="utf-8-sig",
+                dtype=str,
+                keep_default_na=False,
+            )
+            self.assertEqual(overall.loc[0, "随机种子"], "42")
+            event_rows = pd.read_csv(
+                paths["event_locked"],
+                encoding="utf-8-sig",
+                dtype=str,
+                keep_default_na=False,
+            )
+            self.assertEqual(len(event_rows), 4)
 
             outputs = export_five_metric_workbooks(root)
             self.assertEqual(len(outputs), 5)
@@ -142,6 +159,42 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(len(raw), 0)
             self.assertIn("trial_index", raw.columns)
             self.assertIn("trial_start_time", raw.columns)
+
+    def test_late_interruption_still_writes_overall_result(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            context = SessionContext(
+                participant=Participant("003", "late-abort"),
+                group=APP_EXPERIMENT,
+                session_id="003_formal_experiment_20261202_120000_000",
+                phase="formal",
+                random_seed=99,
+            )
+            rows = make_rows()[:299]
+            paths = save_session(
+                data_dir=root,
+                context=context,
+                rows=rows,
+                configured_trials=300,
+                started_at="2026-12-02 12:00:00.000",
+                completed=False,
+            )
+            overall = pd.read_csv(
+                paths["overall"],
+                encoding="utf-8-sig",
+                dtype=str,
+                keep_default_na=False,
+            )
+            raw = pd.read_csv(
+                paths["raw"],
+                encoding="utf-8-sig",
+                dtype=str,
+                keep_default_na=False,
+            )
+            self.assertEqual(len(raw), 299)
+            self.assertEqual(overall.loc[0, "完成状态"], "中断")
+            self.assertEqual(overall.loc[0, "试次数"], "299")
+            self.assertEqual(overall.loc[0, "随机种子"], "99")
 
 
 if __name__ == "__main__":

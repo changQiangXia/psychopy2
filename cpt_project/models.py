@@ -34,6 +34,8 @@ class TrialSpec:
     stimulus_kind: str
     stimulus_type: str
     stimulus_path: Path
+    app_event_id: int | None = None
+    event_stage: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class SessionContext:
     group: str
     session_id: str
     phase: str = "formal"
+    random_seed: int | None = None
 
 
 @dataclass(frozen=True)

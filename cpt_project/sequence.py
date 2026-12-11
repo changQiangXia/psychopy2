@@ -1,20 +1,26 @@
-"""Trial sequence generation and validation."""
+"""Trial sequence generation for event-locked App CPT blocks."""
 
 from __future__ import annotations
 
 import random
 from pathlib import Path
 
-from .constants import (
-    APP_CONTROL,
-    APP_EXPERIMENT,
-    CITIES,
-    DEFAULT_SEGMENT_SIZE,
-    MOUNTAINS,
-)
+from .constants import APP_CONTROL, APP_EXPERIMENT, CITIES, MOUNTAINS
 from .models import StimulusPools, TrialSpec
 
-BLOCK_SIZE = 10
+SEGMENT_SIZE = 100
+APP_EVENT_BEFORE = 5
+APP_EVENT_AFTER = 10
+APP_EVENT_SPAN = APP_EVENT_BEFORE + 1 + APP_EVENT_AFTER
+APP_EVENTS_PER_SEGMENT = 5
+EVENT_OCCUPIED_TRIALS = APP_EVENTS_PER_SEGMENT * APP_EVENT_SPAN
+
+STAGE_OFFSETS = {
+    "baseline": range(-APP_EVENT_BEFORE, 0),
+    "early": range(1, 4),
+    "middle": range(4, 7),
+    "late": range(7, APP_EVENT_AFTER + 1),
+}
 
 
 def distributable_count(total: int, weights: tuple[float, float, float]) -> list[int]:
@@ -35,101 +41,155 @@ def distributable_count(total: int, weights: tuple[float, float, float]) -> list
 
 
 def segment_counts(segment_size: int) -> tuple[int, int, int]:
-    if segment_size < 20:
-        raise ValueError("每段至少需要 20 个试次，才能覆盖三类刺激")
-    if segment_size % BLOCK_SIZE:
-        raise ValueError("每段试次数必须是 10 的倍数")
-    city, mountain, app = distributable_count(
-        segment_size,
-        (0.90, 0.05, 0.05),
-    )
-    return city, mountain, app
+    if segment_size != SEGMENT_SIZE:
+        raise ValueError("正式实验必须使用每段 100 个试次")
+    return 90, 5, 5
 
 
-def _block_kinds(
-    app_kind: str,
-    block_count: int,
-    mountain_blocks: int,
-    app_blocks: int,
-    rng: random.Random,
-) -> list[str]:
-    if mountain_blocks + app_blocks != block_count:
-        raise ValueError("非 Go 块数量必须等于 10 试次块总数")
-    non_go_kinds = [MOUNTAINS] * mountain_blocks + [app_kind] * app_blocks
-    rng.shuffle(non_go_kinds)
-
-    kinds: list[str] = []
-    for non_go_kind in non_go_kinds:
-        block = [CITIES] * (BLOCK_SIZE - 1) + [non_go_kind]
-        rng.shuffle(block)
-        kinds.extend(block)
-    return kinds
-
-
-def _cycle_images(
+def _cycle_image(
     candidates: tuple[Path, ...],
-    count: int,
     last_image: Path | None,
     rng: random.Random,
-) -> list[Path]:
-    if count == 0:
-        return []
-    if len(candidates) == 1 and count > 1:
+) -> Path:
+    valid = [path for path in candidates if path != last_image]
+    if not valid:
         raise ValueError(f"图片不足以避免连续重复: {candidates[0]}")
+    return rng.choice(valid)
 
-    selected: list[Path] = []
-    for _ in range(count):
-        valid = [path for path in candidates if path != last_image]
-        image = rng.choice(valid)
-        selected.append(image)
-        last_image = image
-    return selected
+
+def _random_composition(
+    total: int,
+    parts: int,
+    rng: random.Random,
+) -> list[int]:
+    cuts = sorted(rng.randrange(parts) for _ in range(total))
+    return [cuts.count(index) for index in range(parts)]
+
+
+def _app_positions(rng: random.Random) -> tuple[list[int], list[int]]:
+    # Six free regions: before the first event, four gaps, and after the last.
+    free_chunks = _random_composition(
+        SEGMENT_SIZE - EVENT_OCCUPIED_TRIALS,
+        APP_EVENTS_PER_SEGMENT + 1,
+        rng,
+    )
+    positions = [6 + free_chunks[0]]
+    for index in range(1, APP_EVENTS_PER_SEGMENT):
+        positions.append(positions[-1] + APP_EVENT_SPAN + free_chunks[index])
+
+    occupied: set[int] = set()
+    for position in positions:
+        occupied.update(
+            range(position - APP_EVENT_BEFORE, position + APP_EVENT_AFTER + 1)
+        )
+    free_positions = [
+        trial_number
+        for trial_number in range(1, SEGMENT_SIZE + 1)
+        if trial_number not in occupied
+    ]
+    if len(free_positions) != SEGMENT_SIZE - EVENT_OCCUPIED_TRIALS:
+        raise RuntimeError("App 事件窗口未正确占用 80 个试次")
+    return positions, free_positions
+
+
+def _choose_mountains(
+    free_positions: list[int],
+    rng: random.Random,
+    previous_kind: str | None,
+) -> list[int]:
+    for _ in range(1000):
+        selected = sorted(rng.sample(free_positions, 5))
+        if any(right - left == 1 for left, right in zip(selected, selected[1:])):
+            continue
+        if previous_kind == MOUNTAINS and selected[0] == 1:
+            continue
+        return selected
+    raise RuntimeError("无法在剩余试次中安排 5 个非连续山地试次")
+
+
+def _segment_layout(
+    segment_number: int,
+    rng: random.Random,
+    previous_kind: str | None,
+) -> tuple[list[str], list[int | None], list[str]]:
+    positions, free_positions = _app_positions(rng)
+    mountains = _choose_mountains(free_positions, rng, previous_kind)
+    kinds = [CITIES] * SEGMENT_SIZE
+    event_ids: list[int | None] = [None] * SEGMENT_SIZE
+    event_stages = [""] * SEGMENT_SIZE
+    for event_index, position in enumerate(positions, start=1):
+        event_id = (segment_number - 1) * APP_EVENTS_PER_SEGMENT + event_index
+        event_ids[position - 1] = event_id
+        event_stages[position - 1] = "t0"
+        for stage, offsets in STAGE_OFFSETS.items():
+            for offset in offsets:
+                event_stages[position - 1 + offset] = stage
+    if previous_kind == MOUNTAINS and mountains and mountains[0] == 1:
+        raise RuntimeError("跨段山地连续")
+    for position in mountains:
+        kinds[position - 1] = MOUNTAINS
+    return kinds, event_ids, event_stages
 
 
 def build_trial_sequence(
     pools: StimulusPools,
     rng: random.Random,
     total_trials: int = 300,
-    segment_size: int = DEFAULT_SEGMENT_SIZE,
+    segment_size: int = SEGMENT_SIZE,
 ) -> list[TrialSpec]:
-    """Build exact 90/5/5 blocks and avoid repeating the same image twice."""
-    if total_trials <= 0:
-        raise ValueError("正式试次数必须大于 0")
-    if segment_size <= 0:
-        raise ValueError("分段大小必须大于 0")
-    if total_trials % segment_size:
-        raise ValueError("正式试次数必须能被分段大小整除")
+    """Build event-locked 100-trial blocks with five App events each."""
+    if total_trials <= 0 or total_trials % SEGMENT_SIZE:
+        raise ValueError("正式试次数必须是 100 的正整数倍")
+    segment_counts(segment_size)
+    if len(pools.app) < APP_EVENTS_PER_SEGMENT:
+        raise ValueError("App 图片至少需要 5 张")
 
     app_kind = (
         APP_EXPERIMENT if pools.app_group == APP_EXPERIMENT else APP_CONTROL
     )
-    _, mountain_count, app_count = segment_counts(segment_size)
     trials: list[TrialSpec] = []
     last_image: Path | None = None
-    trial_index = 0
+    previous_kind: str | None = None
 
-    for segment in range(1, total_trials // segment_size + 1):
-        kinds = _block_kinds(
-            app_kind=app_kind,
-            block_count=segment_size // BLOCK_SIZE,
-            mountain_blocks=mountain_count,
-            app_blocks=app_count,
-            rng=rng,
+    for segment in range(1, total_trials // SEGMENT_SIZE + 1):
+        kinds, event_ids, event_stages = _segment_layout(
+            segment,
+            rng,
+            previous_kind,
         )
+        app_images = rng.sample(list(pools.app), APP_EVENTS_PER_SEGMENT)
+        app_by_event = {
+            event_index + 1: image
+            for event_index, image in enumerate(app_images)
+        }
 
-        for local_index, kind in enumerate(kinds, start=1):
-            trial_index += 1
+        for local_index, (kind, event_id, stage) in enumerate(
+            zip(kinds, event_ids, event_stages),
+            start=1,
+        ):
+            if event_id is not None:
+                kind = app_kind
+
             if kind == CITIES:
                 candidates = pools.city
                 stimulus_type = "Go"
+                image = _cycle_image(candidates, last_image, rng)
             elif kind == MOUNTAINS:
                 candidates = pools.mountain
                 stimulus_type = "NoGo"
+                image = _cycle_image(candidates, last_image, rng)
             else:
-                candidates = pools.app
                 stimulus_type = "App"
+                local_event_id = (
+                    event_id - (segment - 1) * APP_EVENTS_PER_SEGMENT
+                    if event_id is not None
+                    else None
+                )
+                if local_event_id is None:
+                    raise RuntimeError("App 试次缺少事件编号")
+                image = app_by_event[local_event_id]
 
-            image = _cycle_images(candidates, 1, last_image, rng)[0]
+            trial_index = (segment - 1) * SEGMENT_SIZE + local_index
             trials.append(
                 TrialSpec(
                     trial_index=trial_index,
@@ -138,11 +198,19 @@ def build_trial_sequence(
                     stimulus_kind=kind,
                     stimulus_type=stimulus_type,
                     stimulus_path=image,
+                    app_event_id=event_id,
+                    event_stage=stage,
                 )
             )
             last_image = image
+            previous_kind = kind
 
-    validate_trial_sequence(trials, segment_size)
+    validate_trial_sequence(
+        trials,
+        SEGMENT_SIZE,
+        validate_distribution=True,
+        validate_events=True,
+    )
     return trials
 
 
@@ -156,27 +224,16 @@ def build_practice_sequence(
     app_kind = (
         APP_EXPERIMENT if pools.app_group == APP_EXPERIMENT else APP_CONTROL
     )
-    if total_trials % BLOCK_SIZE == 0:
-        block_count = total_trials // BLOCK_SIZE
-        if total_trials >= 20:
-            _, mountain_count, app_count = segment_counts(total_trials)
-        else:
-            mountain_count = 1
-            app_count = 0
-        kinds = _block_kinds(
-            app_kind,
-            block_count,
-            mountain_count,
-            app_count,
-            rng,
-        )
-    else:
-        city, mountain, app = distributable_count(
-            total_trials,
-            (0.90, 0.05, 0.05),
-        )
-        kinds = [CITIES] * city + [MOUNTAINS] * mountain + [app_kind] * app
-        rng.shuffle(kinds)
+    city_count, mountain_count, app_count = distributable_count(
+        total_trials,
+        (0.90, 0.05, 0.05),
+    )
+    kinds = (
+        [CITIES] * city_count
+        + [MOUNTAINS] * mountain_count
+        + [app_kind] * app_count
+    )
+    rng.shuffle(kinds)
 
     trials: list[TrialSpec] = []
     last_image: Path | None = None
@@ -190,7 +247,7 @@ def build_practice_sequence(
         else:
             candidates = pools.app
             stimulus_type = "App"
-        image = _cycle_images(candidates, 1, last_image, rng)[0]
+        image = _cycle_image(candidates, last_image, rng)
         trials.append(
             TrialSpec(
                 trial_index=index,
@@ -202,12 +259,12 @@ def build_practice_sequence(
             )
         )
         last_image = image
+
     validate_trial_sequence(
         trials,
         len(trials),
-        validate_distribution=(
-            total_trials >= 20 and total_trials % BLOCK_SIZE == 0
-        ),
+        validate_distribution=False,
+        validate_events=False,
     )
     return trials
 
@@ -216,41 +273,76 @@ def validate_trial_sequence(
     trials: list[TrialSpec],
     segment_size: int,
     validate_distribution: bool = True,
+    validate_events: bool = True,
 ) -> None:
     if not trials:
         raise ValueError("试次序列为空")
-    if any(trials[index].stimulus_path == trials[index - 1].stimulus_path for index in range(1, len(trials))):
+    if any(
+        trials[index].stimulus_path == trials[index - 1].stimulus_path
+        for index in range(1, len(trials))
+    ):
         raise ValueError("检测到连续重复图片")
+    if any(
+        trials[index].stimulus_kind == MOUNTAINS
+        and trials[index - 1].stimulus_kind == MOUNTAINS
+        for index in range(1, len(trials))
+    ):
+        raise ValueError("检测到连续山地试次")
 
-    if len(trials) % BLOCK_SIZE == 0:
-        for block_start in range(0, len(trials), BLOCK_SIZE):
-            block = trials[block_start : block_start + BLOCK_SIZE]
-            non_go_count = sum(trial.stimulus_kind != CITIES for trial in block)
-            if non_go_count != 1:
-                raise ValueError(
-                    f"第 {block_start // BLOCK_SIZE + 1} 个 10 试次块"
-                    f"包含 {non_go_count} 个非 Go 刺激"
-                )
+    if not validate_distribution:
+        return
 
     for segment in sorted({trial.segment for trial in trials}):
         segment_trials = [trial for trial in trials if trial.segment == segment]
-        is_formal = validate_distribution and len(segment_trials) == segment_size
+        if len(segment_trials) != segment_size:
+            continue
         counts = {
             kind: sum(trial.stimulus_kind == kind for trial in segment_trials)
             for kind in (CITIES, MOUNTAINS, "experiment", "control")
         }
-        if is_formal:
-            expected_city, expected_mountain, expected_app = segment_counts(segment_size)
-            actual_app = counts["experiment"] + counts["control"]
-            if (counts[CITIES], counts[MOUNTAINS], actual_app) != (
-                expected_city,
-                expected_mountain,
-                expected_app,
-            ):
-                raise ValueError(
-                    f"第 {segment} 段比例错误: "
-                    f"city={counts[CITIES]}, mountain={counts[MOUNTAINS]}, app={actual_app}"
-                )
+        actual_app = counts["experiment"] + counts["control"]
+        if (counts[CITIES], counts[MOUNTAINS], actual_app) != (90, 5, 5):
+            raise ValueError(
+                f"第 {segment} 段比例错误: "
+                f"city={counts[CITIES]}, mountain={counts[MOUNTAINS]}, app={actual_app}"
+            )
+        if not validate_events:
+            continue
 
-        # A 90% city rate makes category-level alternation mathematically
-        # impossible. Image-level repetition is enforced above instead.
+        app_trials = [
+            trial for trial in segment_trials if trial.stimulus_type == "App"
+        ]
+        positions = [trial.segment_trial_index for trial in app_trials]
+        if len(positions) != 5:
+            raise ValueError(f"第 {segment} 段 App 事件数不是 5")
+        if positions[0] < 6 or positions[-1] > 90:
+            raise ValueError(f"第 {segment} 段 App 出现位置越界")
+        if any(right - left < APP_EVENT_SPAN for left, right in zip(positions, positions[1:])):
+            raise ValueError(f"第 {segment} 段 App 事件间距或窗口重叠")
+        if len({trial.stimulus_path for trial in app_trials}) != 5:
+            raise ValueError(f"第 {segment} 段 App 图标未各出现一次")
+
+        occupied = 0
+        for position in positions:
+            before = segment_trials[position - 6 : position - 1]
+            after = segment_trials[position : position + 10]
+            if any(trial.stimulus_kind != CITIES for trial in before + after):
+                raise ValueError(f"第 {segment} 段 App 事件窗口包含非城市试次")
+            occupied += APP_EVENT_SPAN
+        if occupied != EVENT_OCCUPIED_TRIALS:
+            raise ValueError(f"第 {segment} 段 App 事件窗口占用错误")
+
+        free_trials = [
+            trial
+            for trial in segment_trials
+            if not trial.event_stage
+        ]
+        free_city = sum(trial.stimulus_kind == CITIES for trial in free_trials)
+        free_mountain = sum(
+            trial.stimulus_kind == MOUNTAINS for trial in free_trials
+        )
+        if (len(free_trials), free_city, free_mountain) != (20, 15, 5):
+            raise ValueError(
+                f"第 {segment} 段剩余试次错误: "
+                f"total={len(free_trials)}, city={free_city}, mountain={free_mountain}"
+            )

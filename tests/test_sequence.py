@@ -78,18 +78,54 @@ class SequenceTests(unittest.TestCase):
             )
         )
 
-    def test_each_ten_trial_block_has_exactly_one_non_go(self) -> None:
+    def test_app_events_and_window_constraints(self) -> None:
         trials = build_trial_sequence(
             make_pools(APP_EXPERIMENT),
             random.Random(8),
             total_trials=300,
             segment_size=100,
         )
-        for start in range(0, len(trials), 10):
-            block = trials[start : start + 10]
+        for segment in (1, 2, 3):
+            block = [trial for trial in trials if trial.segment == segment]
+            app_trials = [
+                trial for trial in block if trial.stimulus_type == "App"
+            ]
+            positions = [trial.segment_trial_index for trial in app_trials]
+            self.assertEqual(len(positions), 5)
+            self.assertGreaterEqual(positions[0], 6)
+            self.assertLessEqual(positions[-1], 90)
+            self.assertTrue(
+                all(
+                    right - left >= 16
+                    for left, right in zip(positions, positions[1:])
+                )
+            )
             self.assertEqual(
-                sum(trial.stimulus_kind != CITIES for trial in block),
-                1,
+                len({trial.stimulus_path for trial in app_trials}),
+                5,
+            )
+            for position in positions:
+                self.assertTrue(
+                    all(
+                        trial.stimulus_kind == CITIES
+                        for trial in block[position - 6 : position - 1]
+                    )
+                )
+                self.assertTrue(
+                    all(
+                        trial.stimulus_kind == CITIES
+                        for trial in block[position : position + 10]
+                    )
+                )
+            free_trials = [trial for trial in block if not trial.event_stage]
+            self.assertEqual(len(free_trials), 20)
+            self.assertEqual(
+                sum(trial.stimulus_kind == CITIES for trial in free_trials),
+                15,
+            )
+            self.assertEqual(
+                sum(trial.stimulus_kind == MOUNTAINS for trial in free_trials),
+                5,
             )
 
     def test_practice_sequence_uses_all_three_stimulus_classes(self) -> None:

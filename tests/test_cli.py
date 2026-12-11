@@ -178,6 +178,15 @@ class CliTests(unittest.TestCase):
         self.assertEqual(participant.name, "demo")
         self.assertEqual(participant.participant_id, "001")
 
+    def test_group_seeds_are_independent_and_reproducible(self) -> None:
+        first = cli._derive_group_seed(123, "formal", APP_EXPERIMENT)
+        second = cli._derive_group_seed(123, "formal", APP_CONTROL)
+        self.assertNotEqual(first, second)
+        self.assertEqual(
+            first,
+            cli._derive_group_seed(123, "formal", APP_EXPERIMENT),
+        )
+
     def test_both_mode_stops_after_interrupted_group(
         self,
     ) -> None:

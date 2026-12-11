@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import secrets
 import sys
 from math import isfinite
 from pathlib import Path
@@ -77,8 +78,8 @@ def _validate_args(args: argparse.Namespace) -> None:
         or args.fade_duration > args.trial_duration
     ):
         raise ValueError("--fade-duration 必须在 0 和 --trial-duration 之间")
-    if args.segment_size < 20 or args.segment_size % 10:
-        raise ValueError("--segment-size 至少为 20 且必须是 10 的倍数")
+    if args.segment_size != 100:
+        raise ValueError("--segment-size 必须为 100")
     if args.formal_trials <= 0 or args.formal_trials % args.segment_size:
         raise ValueError("--formal-trials 必须能被 --segment-size 整除")
     if args.practice_trials < 10 or args.practice_trials % 10:
@@ -100,6 +101,10 @@ def _participant_from_args(args: argparse.Namespace) -> Participant:
     )
 
 
+def _derive_group_seed(base_seed: int, phase: str, group: str) -> int:
+    return random.Random(f"{base_seed}|{phase}|{group}").randrange(2**32)
+
+
 def _dry_run(
     args: argparse.Namespace,
     base_dir: Path,
@@ -109,9 +114,12 @@ def _dry_run(
     materials_root = Path(args.materials_root) if args.materials_root else None
     root = prepare_materials(base_dir, material_zip, materials_root)
     print(f"素材目录: {root}")
+    base_seed = args.seed if args.seed is not None else secrets.randbits(31)
     for group in groups:
         pools = load_stimulus_pools(root, group)
-        rng = random.Random(args.seed)
+        group_seed = _derive_group_seed(base_seed, args.mode, group)
+        rng = random.Random(group_seed)
+        print(f"随机种子: {group_seed}")
         if args.mode == "practice":
             trials = build_practice_sequence(pools, rng, args.practice_trials)
             counts = {
@@ -160,14 +168,17 @@ def _run_with_gui(
     )
     material_zip = Path(args.materials_zip) if args.materials_zip else None
     root = prepare_materials(base_dir, material_zip, materials_root)
+    base_seed = args.seed if args.seed is not None else secrets.randbits(31)
     for group in groups:
+        group_seed = _derive_group_seed(base_seed, phase, group)
         result = run_session(
             material_root=root,
             participant=participant,
             group=group,
             phase=phase,
             args=args,
-            rng=random.Random(args.seed),
+            rng=random.Random(group_seed),
+            seed=group_seed,
         )
         if not result.completed:
             break

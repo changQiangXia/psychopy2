@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
+import random
 
 from cpt_project.constants import APP_EXPERIMENT, CITIES, MOUNTAINS
+from cpt_project.models import StimulusPools
 from cpt_project.metrics import (
     classify_response,
+    compute_event_stage_metrics,
     compute_metrics,
     compute_segment_metrics,
     compute_sliding_window_metrics,
 )
+from cpt_project.sequence import build_trial_sequence
 
 
 def make_segment_rows(segment: int = 1) -> list[dict[str, object]]:
@@ -116,6 +121,49 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(windows[0]["window"], "1-100")
         self.assertEqual(windows[1]["window"], "2-101")
         self.assertEqual(windows[-1]["window"], "201-300")
+
+    def test_event_stages_have_expected_go_counts_and_deltas(self) -> None:
+        pools = StimulusPools(
+            city=tuple(Path(f"city_{index}.png") for index in range(10)),
+            mountain=tuple(Path(f"mountain_{index}.png") for index in range(10)),
+            app=tuple(Path(f"app_{index}.png") for index in range(5)),
+            app_group=APP_EXPERIMENT,
+        )
+        trials = build_trial_sequence(
+            pools,
+            random.Random(11),
+            total_trials=300,
+            segment_size=100,
+        )
+        rows = [
+            {
+                "trial_index": trial.trial_index,
+                "stimulus_kind": trial.stimulus_kind,
+                "event_stage": trial.event_stage,
+                "app_event_id": trial.app_event_id,
+                "responded": 1,
+                "rt_ms": 500 + trial.trial_index % 20,
+                "trial_start_time": "2026-12-04 10:00:00.000",
+                "trial_end_time": "2026-12-04 10:00:01.200",
+            }
+            for trial in trials
+        ]
+        stages = compute_event_stage_metrics(rows)
+        self.assertEqual(
+            [stage["阶段"] for stage in stages],
+            ["baseline", "early", "middle", "late"],
+        )
+        self.assertEqual(
+            [stage["Go数"] for stage in stages],
+            [75, 45, 45, 60],
+        )
+        self.assertEqual(
+            [stage["漏报数"] for stage in stages],
+            [0, 0, 0, 0],
+        )
+        self.assertEqual(stages[0]["ΔMean RT"], 0.0)
+        self.assertEqual(stages[0]["ΔCV"], 0.0)
+        self.assertEqual(stages[0]["ΔOER"], 0.0)
 
 
 if __name__ == "__main__":

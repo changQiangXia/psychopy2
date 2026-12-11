@@ -14,6 +14,7 @@ def manager_center(data_dir: Path, export: bool = False) -> list[Path]:
     results_dir = get_results_dir(data_dir)
     overall_file = results_dir / "整体结果.csv"
     window_file = results_dir / "滑动窗口结果.csv"
+    event_file = results_dir / "事件锁定结果.csv"
 
     if overall_file.exists():
         overall = pd.read_csv(overall_file, encoding="utf-8-sig")
@@ -38,12 +39,35 @@ def manager_center(data_dir: Path, export: bool = False) -> list[Path]:
     else:
         print(f"尚无正式结果: {overall_file}")
 
+    if event_file.exists():
+        events = pd.read_csv(event_file, encoding="utf-8-sig")
+        print(f"事件锁定汇总行数: {len(events)}")
+        columns = [
+            column
+            for column in (
+                "编号",
+                "线索",
+                "阶段",
+                "Go数",
+                "漏报数",
+                "Mean RT",
+                "RTSD",
+                "CV",
+                "OER",
+            )
+            if column in events.columns
+        ]
+        if not events.empty:
+            print(events[columns].to_string(index=False))
+
     outputs: list[Path] = []
     if export and window_file.exists():
         outputs = export_five_metric_workbooks(data_dir)
         print("已生成 5 个滑动窗口指标 Excel:")
         for path in outputs:
             print(f"- {path}")
+        if event_file.exists():
+            print(f"事件锁定结果: {event_file}")
     elif export:
         print(f"尚无滑动窗口结果，无法导出: {window_file}")
     return outputs

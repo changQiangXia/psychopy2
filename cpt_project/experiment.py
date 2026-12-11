@@ -37,6 +37,7 @@ from .storage import make_session_id, save_session
 PRACTICE_FEEDBACK_DURATION = 0.35
 STIMULUS_WIDTH_RATIO = 0.34
 STIMULUS_HEIGHT_RATIO = 0.36
+STIMULUS_CONTRAST = 0.65
 
 
 class ExperimentAborted(Exception):
@@ -194,6 +195,7 @@ def preload_stimuli(
             mask="circle",
             texRes=512,
             interpolate=True,
+            contrast=STIMULUS_CONTRAST,
         )
     return stimulus_cache
 
@@ -201,6 +203,7 @@ def preload_stimuli(
 def show_feedback(
     win: visual.Window,
     correct: int,
+    background_image: visual.ImageStim,
     duration: float = PRACTICE_FEEDBACK_DURATION,
 ) -> None:
     font_name = ui_font_name()
@@ -218,7 +221,9 @@ def show_feedback(
         alignText="center",
     )
     clock = core.Clock()
+    background_image.opacity = 0.35
     while clock.getTime() < duration:
+        background_image.draw()
         feedback.draw()
         win.flip()
         if "escape" in (event.getKeys(keyList=["escape"]) or []):
@@ -297,7 +302,7 @@ def run_trial(
     )
 
     if show_practice_feedback:
-        show_feedback(win, correct)
+        show_feedback(win, correct, current_image)
 
     return {
         "trial_index": trial.trial_index,
@@ -327,6 +332,8 @@ def run_trial(
         "correct": correct,
         "error_type": error_type,
         "trial_duration_s": trial_duration,
+        "app_event_id": trial.app_event_id,
+        "event_stage": trial.event_stage,
     }
 
 
@@ -337,6 +344,7 @@ def run_session(
     phase: str,
     args: Namespace,
     rng: random.Random,
+    seed: int | None = None,
 ) -> SessionResult:
     pools = load_stimulus_pools(material_root, group)
     if phase == "practice":
@@ -359,6 +367,7 @@ def run_session(
         group=group,
         session_id=session_id,
         phase=phase,
+        random_seed=seed,
     )
     win = create_window(args.windowed, getattr(args, "screen", 0))
     stimulus_cache: dict[Path, visual.ImageStim] = {}
@@ -420,6 +429,7 @@ def run_session(
                     "编号": participant.participant_id,
                     "姓名": participant.name,
                     "会话开始时间": started_at,
+                    "随机种子": seed,
                 }
             )
             rows.append(row)
