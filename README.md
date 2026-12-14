@@ -98,6 +98,10 @@ python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
 启动器会自动切换到项目目录。如果找不到 `psy` 环境或依赖，会显示提示。
 首次运行时，程序会自动从 `newData/program_materials.zip` 解压材料。
 
+为避免 Windows OpenGL 在第二个窗口复用上下文时丢失纹理，两组连续模式会分别启动
+两个独立进程。完成一次菜单实验后程序会自动退出；开始下一名被试或重新选择组别时，
+再次双击启动器即可。
+
 macOS 如果首次双击被系统拦截，可右键该文件并选择“打开”。命令行能力仍然保留，
 需要时见后面的高级运行说明。
 
@@ -352,7 +356,7 @@ python -m unittest discover -s tests -v
 - 材料 ZIP 路径穿越、目录缺失和损坏图片
 - Windows 只保留一个 ASCII + CRLF 批处理文件
 
-当前测试数量为 36 项。
+当前测试数量为 37 项。
 
 ## 10. Windows 打包
 

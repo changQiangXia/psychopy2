@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import secrets
+import subprocess
 import sys
 from math import isfinite
 from pathlib import Path
@@ -24,6 +26,9 @@ from .manager import manager_center
 from .materials import load_stimulus_pools, prepare_materials
 from .models import Participant
 from .sequence import build_practice_sequence, build_trial_sequence
+
+SESSION_ABORTED_EXIT_CODE = 3
+ISOLATED_CHILD_ENV = "CPT_ISOLATED_CHILD"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -160,7 +165,16 @@ def _run_with_gui(
     participant: Participant,
     groups: list[str],
     phase: str,
-) -> None:
+) -> bool:
+    if len(groups) > 1:
+        return _run_isolated_groups(
+            args=args,
+            base_dir=base_dir,
+            participant=participant,
+            groups=groups,
+            phase=phase,
+        )
+
     from .experiment import run_session
 
     materials_root = (
@@ -169,19 +183,80 @@ def _run_with_gui(
     material_zip = Path(args.materials_zip) if args.materials_zip else None
     root = prepare_materials(base_dir, material_zip, materials_root)
     base_seed = args.seed if args.seed is not None else secrets.randbits(31)
+    group = groups[0]
+    group_seed = _derive_group_seed(base_seed, phase, group)
+    result = run_session(
+        material_root=root,
+        participant=participant,
+        group=group,
+        phase=phase,
+        args=args,
+        rng=random.Random(group_seed),
+        seed=group_seed,
+    )
+    return result.completed
+
+
+def _run_isolated_groups(
+    args: argparse.Namespace,
+    base_dir: Path,
+    participant: Participant,
+    groups: list[str],
+    phase: str,
+) -> bool:
+    """Run each condition in a fresh process so OpenGL state cannot leak."""
+    base_seed = args.seed if args.seed is not None else secrets.randbits(31)
+    env = os.environ.copy()
+    env[ISOLATED_CHILD_ENV] = "1"
+
     for group in groups:
-        group_seed = _derive_group_seed(base_seed, phase, group)
-        result = run_session(
-            material_root=root,
-            participant=participant,
-            group=group,
-            phase=phase,
-            args=args,
-            rng=random.Random(group_seed),
-            seed=group_seed,
-        )
-        if not result.completed:
-            break
+        child_seed = _derive_group_seed(base_seed, phase, group)
+        command = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            command.append(str(base_dir / "grad_cpt.py"))
+        command.extend([
+            "--mode",
+            phase,
+            "--group",
+            group,
+            "--name",
+            participant.name,
+            "--participant-id",
+            participant.participant_id,
+            "--data-dir",
+            str(args.data_dir),
+            "--seed",
+            str(child_seed),
+            "--formal-trials",
+            str(args.formal_trials),
+            "--segment-size",
+            str(args.segment_size),
+            "--practice-trials",
+            str(args.practice_trials),
+            "--trial-duration",
+            str(args.trial_duration),
+            "--fade-duration",
+            str(args.fade_duration),
+            "--response-key",
+            str(args.response_key),
+            "--screen",
+            str(args.screen),
+        ])
+        if args.windowed:
+            command.append("--windowed")
+        if args.materials_root:
+            command.extend(["--materials-root", str(args.materials_root)])
+        if args.materials_zip:
+            command.extend(["--materials-zip", str(args.materials_zip)])
+
+        result = subprocess.run(command, env=env, check=False)
+        if result.returncode == SESSION_ABORTED_EXIT_CODE:
+            return False
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"{group} 条件运行失败，退出码 {result.returncode}"
+            )
+    return True
 
 
 def _interactive_menu(args: argparse.Namespace, base_dir: Path) -> None:
@@ -220,8 +295,10 @@ def _interactive_menu(args: argparse.Namespace, base_dir: Path) -> None:
                 groups,
                 "practice" if values[0] == "练习模式" else "formal",
             )
+            return
         except Exception as exc:
             error_dialog(str(exc))
+            return
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(f"{exc}；请提供 --name 和 --participant-id")
     try:
-        _run_with_gui(
+        completed = _run_with_gui(
             args,
             base_dir,
             participant,
@@ -275,4 +352,6 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"错误: {exc}", file=sys.stderr)
         return 1
+    if not completed and os.environ.get(ISOLATED_CHILD_ENV) == "1":
+        return SESSION_ABORTED_EXIT_CODE
     return 0

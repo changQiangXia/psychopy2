@@ -6,13 +6,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import warnings
 import unittest
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from PIL import Image
 
 from cpt_project import cli
 from cpt_project.constants import APP_CONTROL, APP_EXPERIMENT
-from cpt_project.models import Participant, SessionResult
+from cpt_project.models import Participant
 
 
 def create_test_materials(root: Path) -> None:
@@ -202,30 +203,60 @@ class CliTests(unittest.TestCase):
                 "001",
             ]
         )
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", ResourceWarning)
-            from cpt_project import experiment
-
-        with (
-            patch.object(
-                cli,
-                "prepare_materials",
-                return_value=Path("materials"),
+        with patch.object(
+            cli.subprocess,
+            "run",
+            return_value=CompletedProcess(
+                args=[],
+                returncode=cli.SESSION_ABORTED_EXIT_CODE,
             ),
-            patch.object(
-                experiment,
-                "run_session",
-                return_value=SessionResult(paths={}, completed=False),
-            ) as run_session,
-        ):
-            cli._run_with_gui(
+        ) as run:
+            completed = cli._run_with_gui(
                 args,
                 Path("."),
                 Participant("001", "demo"),
                 [APP_EXPERIMENT, APP_CONTROL],
                 "formal",
             )
-            self.assertEqual(run_session.call_count, 1)
+        self.assertFalse(completed)
+        self.assertEqual(run.call_count, 1)
+
+    def test_both_mode_uses_two_fresh_processes(self) -> None:
+        args = cli.build_parser().parse_args(
+            [
+                "--mode",
+                "formal",
+                "--group",
+                "both",
+                "--name",
+                "demo",
+                "--participant-id",
+                "001",
+                "--seed",
+                "17",
+            ]
+        )
+        with patch.object(
+            cli.subprocess,
+            "run",
+            side_effect=[
+                CompletedProcess(args=[], returncode=0),
+                CompletedProcess(args=[], returncode=0),
+            ],
+        ) as run:
+            completed = cli._run_with_gui(
+                args,
+                Path("."),
+                Participant("001", "demo"),
+                [APP_EXPERIMENT, APP_CONTROL],
+                "formal",
+            )
+        self.assertTrue(completed)
+        self.assertEqual(run.call_count, 2)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(APP_EXPERIMENT, commands[0])
+        self.assertIn(APP_CONTROL, commands[1])
+        self.assertNotEqual(commands[0], commands[1])
 
 
 if __name__ == "__main__":
