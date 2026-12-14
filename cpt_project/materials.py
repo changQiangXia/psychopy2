@@ -51,10 +51,15 @@ def extract_zip_safe(zip_path: Path, destination: Path) -> None:
 
 def default_material_zip(base_dir: Path) -> Path:
     candidates = (
+        base_dir / "newData" / "program_materials.zip",
         base_dir / "newData" / "程序材料.zip",
+        base_dir / "program_materials.zip",
         base_dir / "程序材料.zip",
+        Path(sys.argv[0]).resolve().parent / "program_materials.zip",
         Path(sys.argv[0]).resolve().parent / "程序材料.zip",
+        Path.cwd() / "newData" / "program_materials.zip",
         Path.cwd() / "newData" / "程序材料.zip",
+        Path.cwd() / "program_materials.zip",
         Path.cwd() / "程序材料.zip",
     )
     for candidate in candidates:

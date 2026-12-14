@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class WindowsLauncherTests(unittest.TestCase):
     def test_exactly_one_ascii_crlf_batch_file(self) -> None:
         batch_files = sorted(ROOT.glob("*.bat"))
-        self.assertEqual([path.name for path in batch_files], ["启动实验.bat"])
+        self.assertEqual([path.name for path in batch_files], ["start_experiment.bat"])
 
         content = batch_files[0].read_bytes()
         self.assertTrue(content.startswith(b"@echo off\r\n"))

@@ -1,7 +1,7 @@
 # Grad-CPT 注意力实验系统
 
-本项目已根据 `newData/程序要求.docx`、`newData/程序材料.zip` 和
-`newData/分段结果示例.xlsx` 重构。
+本项目已根据 `newData/program_requirements.docx`、`newData/program_materials.zip` 和
+`newData/segment_result_example.xlsx` 重构。
 
 精简后的项目结构：
 
@@ -11,8 +11,8 @@
 ├── .gitattributes
 ├── LICENSE
 ├── grad_cpt.py            # 程序入口
-├── 启动实验.command        # macOS 双击启动
-├── 启动实验.bat            # Windows 双击启动
+├── start_experiment.command # macOS 双击启动
+├── start_experiment.bat     # Windows 双击启动
 ├── cpt_project/           # 实验、指标、存储和导出实现
 ├── tests/                 # 自动化测试
 ├── newData/               # 当前实验要求、材料和输出示例
@@ -26,6 +26,9 @@
 
 本地修订说明 `程序的修改.docx` 仅用于需求参考，已加入 `.gitignore`，不会上传到
 GitHub。
+
+> **从 GitHub 下载 ZIP 后，必须先选择“全部解压缩”并进入解压后的文件夹。**
+> 不要直接在 Windows“压缩文件夹”预览窗口中双击运行，否则程序无法加载项目文件。
 
 ## 1. 环境配置
 
@@ -89,11 +92,11 @@ python -c "import psychopy, pandas, openpyxl, PIL; print(psychopy.__version__)"
 
 | 系统 | 双击文件 | 行为 |
 |---|---|---|
-| macOS | `启动实验.command` | 自动使用 `psy` 环境打开实验菜单 |
-| Windows | `启动实验.bat` | 自动使用 `psy` 环境打开实验菜单 |
+| macOS | `start_experiment.command` | 自动使用 `psy` 环境打开实验菜单 |
+| Windows | `start_experiment.bat` | 自动使用 `psy` 环境打开实验菜单 |
 
 启动器会自动切换到项目目录。如果找不到 `psy` 环境或依赖，会显示提示。
-首次运行时，程序会自动从 `newData/程序材料.zip` 解压材料。
+首次运行时，程序会自动从 `newData/program_materials.zip` 解压材料。
 
 macOS 如果首次双击被系统拦截，可右键该文件并选择“打开”。命令行能力仍然保留，
 需要时见后面的高级运行说明。
@@ -258,7 +261,7 @@ REM 序列检查
 python grad_cpt.py --mode formal --group experiment --dry-run --seed 42
 ```
 
-使用双击启动器 `启动实验.bat` 时不需要执行这些命令。
+使用双击启动器 `start_experiment.bat` 时不需要执行这些命令。
 
 常用参数：
 
@@ -364,7 +367,7 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -CleanFirst
 脚本会自动使用当前 `psy` 环境的 Python，在缺少 PyInstaller 时自动安装，然后执行打包。
 
 产物位于 `dist\GradCPT\GradCPT.exe`。脚本会一并复制
-`newData\程序材料.zip`。
+`newData\program_materials.zip`。
 
 ## 11. 已知环境现象
 
@@ -382,5 +385,5 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1 -CleanFirst
 - Office 临时锁文件，例如 `~$结果.xlsx`
 - 编辑器、操作系统和临时文件
 
-`newData/` 是项目源材料，不会被忽略，其中 `分段结果示例.xlsx` 作为需求参考
+`newData/` 是项目源材料，不会被忽略，其中 `segment_result_example.xlsx` 作为需求参考
 需要保留在版本库中。
