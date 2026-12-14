@@ -21,7 +21,7 @@
 └── README.md
 ```
 
-`materials/` 是材料解压目录，`data/` 是实验输出目录；两者均在运行时生成，
+`materials/program_materials/` 是材料解压目录，`data/` 是实验输出目录；两者均在运行时生成，
 不纳入版本控制。
 
 本地修订说明 `程序的修改.docx` 仅用于需求参考，已加入 `.gitignore`，不会上传到
@@ -352,7 +352,7 @@ python -m unittest discover -s tests -v
 - 材料 ZIP 路径穿越、目录缺失和损坏图片
 - Windows 只保留一个 ASCII + CRLF 批处理文件
 
-当前测试数量为 35 项。
+当前测试数量为 36 项。
 
 ## 10. Windows 打包
 

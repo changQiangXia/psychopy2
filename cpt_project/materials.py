@@ -82,7 +82,7 @@ def prepare_materials(
 
     base_dir = base_dir.resolve()
     runtime_dir = Path.cwd().resolve()
-    extracted = runtime_dir / "materials" / "程序材料"
+    extracted = runtime_dir / "materials" / "program_materials"
     if (extracted / CITIES).is_dir() and (extracted / MOUNTAINS).is_dir():
         return extracted
 
@@ -90,16 +90,21 @@ def prepare_materials(
     if not source.exists():
         raise FileNotFoundError(f"程序材料不存在: {source}")
 
-    extract_zip_safe(source, runtime_dir / "materials")
-    if not (extracted / CITIES).is_dir():
-        candidates = [
-            path
-            for path in (runtime_dir / "materials").rglob(CITIES)
-            if path.is_dir() and (path.parent / MOUNTAINS).is_dir()
-        ]
-        if not candidates:
-            raise FileNotFoundError("材料包中未找到 city 和 mountain 目录")
-        extracted = candidates[0].parent
+    staging = runtime_dir / "materials" / "_program_materials_source"
+    if staging.exists():
+        shutil.rmtree(staging)
+    extract_zip_safe(source, staging)
+    candidates = [
+        path
+        for path in staging.rglob(CITIES)
+        if path.is_dir() and (path.parent / MOUNTAINS).is_dir()
+    ]
+    if not candidates:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise FileNotFoundError("材料包中未找到 city 和 mountain 目录")
+
+    shutil.copytree(candidates[0].parent, extracted, dirs_exist_ok=True)
+    shutil.rmtree(staging, ignore_errors=True)
     return extracted
 
 
